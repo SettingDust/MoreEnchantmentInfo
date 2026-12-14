@@ -18,6 +18,8 @@ class NeoForgeJEIMoreEnchantmentInfo : IModPlugin {
         delegate.onRuntimeAvailable(jeiRuntime)
     }
 
+    override fun onRuntimeUnavailable() = delegate.onRuntimeUnavailable()
+
     override fun registerCategories(registration: IRecipeCategoryRegistration) {
         delegate.registerCategories(registration)
     }

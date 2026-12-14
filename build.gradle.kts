@@ -1,1379 +1,355 @@
-@file:Suppress("UnstableApiUsage", "INVISIBLE_REFERENCE")
-
-import com.github.jengelman.gradle.plugins.shadow.ShadowJavaPlugin.Companion.shadowRuntimeElements
-import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
-import com.github.jengelman.gradle.plugins.shadow.transformers.PreserveFirstFoundResourceTransformer
-import com.github.jengelman.gradle.plugins.shadow.transformers.ResourceTransformer
-import com.github.jengelman.gradle.plugins.shadow.transformers.TransformerContext
-import com.google.gson.GsonBuilder
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
-import earth.terrarium.cloche.ClocheExtension
-import earth.terrarium.cloche.INCLUDE_TRANSFORMED_OUTPUT_ATTRIBUTE
-import earth.terrarium.cloche.REMAPPED_ATTRIBUTE
-import earth.terrarium.cloche.api.attributes.IncludeTransformationStateAttribute
+import cloche.standard.*
 import earth.terrarium.cloche.api.attributes.MinecraftModLoader
-import earth.terrarium.cloche.api.attributes.RemapNamespaceAttribute
-import earth.terrarium.cloche.api.attributes.TargetAttributes
 import earth.terrarium.cloche.api.metadata.CommonMetadata
-import earth.terrarium.cloche.api.metadata.FabricMetadata
 import earth.terrarium.cloche.api.target.*
-import earth.terrarium.cloche.api.target.compilation.ClocheDependencyHandler
-import earth.terrarium.cloche.target.LazyConfigurableInternal
-import earth.terrarium.cloche.tasks.GenerateFabricModJson
-import earth.terrarium.cloche.util.fromJars
-import earth.terrarium.cloche.util.target
-import groovy.lang.Closure
-import net.msrandom.minecraftcodev.core.utils.lowerCamelCaseGradleName
-import net.msrandom.minecraftcodev.fabric.task.JarInJar
-import net.msrandom.minecraftcodev.forge.task.JarJar
-import net.msrandom.minecraftcodev.includes.IncludesJar
-import net.msrandom.minecraftcodev.runs.MinecraftRunConfiguration
-import org.apache.tools.zip.ZipEntry
-import org.apache.tools.zip.ZipOutputStream
-import org.gradle.jvm.tasks.Jar
-import org.gradle.kotlin.dsl.support.serviceOf
-import java.nio.charset.StandardCharsets
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    java
     idea
-
-    kotlin("jvm") version "2.3.20"
-    kotlin("plugin.serialization") version "2.3.20"
-
-    id("com.palantir.git-version") version "5.0.0"
-    id("com.gradleup.shadow") version "9.4.1"
-    id("earth.terrarium.cloche") version "0.18.11-dust.8"
+    kotlin("jvm")
+    id("cloche.standard")
 }
 
-// region Project Properties
-
-val archive_name: String by rootProject.properties
-val id: String by rootProject.properties
-val source: String by rootProject.properties
-
 group = "settingdust.more_enchantment_info"
+base { archivesName.set(providers.gradleProperty("archive_name")) }
 
-val gitVersion: Closure<String> by extra
-version = gitVersion()
+// Cloche copies registered mixins in addition to the files in the resource directories.
+tasks.withType<ProcessResources>().configureEach {
+    filesMatching("*.mixins.json") { duplicatesStrategy = DuplicatesStrategy.EXCLUDE }
+}
 
-base { archivesName = archive_name }
-
-// endregion
-
-// region Repositories
+val moduleId = property("id").toString()
+val sourcesUrl = property("source").toString()
 
 repositories {
     exclusiveContent {
-        forRepository {
-            maven("https://api.modrinth.com/maven")
-        }
+        forRepository { maven("https://maven.blamejared.com/") }
         filter {
-            includeGroup("maven.modrinth")
+            includeGroup("mezz.jei")
+            includeGroup("net.mezzdev.config")
         }
     }
-
-    maven("https://repo.nyon.dev/releases") {
-        content {
-            includeGroup("dev.nyon")
-        }
+    maven("https://maven.shedaniel.me/") { content { includeModule("me.shedaniel.cloth", "basic-math") } }
+    maven("https://raw.githubusercontent.com/settingdust/maven/main/repository/") {
+        content { includeGroup("settingdust.preloading_tricks") }
     }
-
-    maven("https://maven.lenni0451.net/snapshots/") {
-        content {
-            includeGroupAndSubgroups("net.lenni0451")
-        }
-    }
-
+    maven("https://maven.lenni0451.net/snapshots/") { content { includeGroupAndSubgroups("net.lenni0451") } }
     maven("https://maven.su5ed.dev/releases") {
         content {
             includeGroupAndSubgroups("dev.su5ed.sinytra")
             includeGroupAndSubgroups("org.sinytra")
         }
     }
-
-    maven("https://maven.sinytra.org/") {
-        content {
-            includeGroupAndSubgroups("org.sinytra")
-        }
-    }
-
-    maven("https://raw.githubusercontent.com/settingdust/maven/main/repository/") {
-        name = "SettingDust's Maven"
-    }
-
-    maven("https://maven.blamejared.com/") {
-        content {
-            includeGroup("mezz.jei")
-        }
-    }
-
-    mavenCentral()
-
-    cloche {
-        librariesMinecraft()
-        main()
-        mavenFabric()
-        mavenForge()
-        mavenNeoforged()
-        mavenNeoforgedMeta()
-        mavenParchment()
-    }
-
-    mavenLocal()
+    maven("https://maven.sinytra.org/") { content { includeGroupAndSubgroups("org.sinytra") } }
 }
 
-// endregion
+data class GameVersion(
+    val mc: String,
+    val java: Int,
+    val parchment: String?,
+    val api: String,
+    val forgeLoader: String,
+    val klf: String,
+    val minimum: String,
+    val before: String? = null,
+)
 
-// region Container DSL
+val mc20 = GameVersion("1.20.1", 17, "2023.09.03", "0.92.13", "47.4.29", "2.0+forge", "1.20.1", "1.21")
+val mc21 = GameVersion("1.21.1", 21, "2024.11.17", "0.116.19", "21.1.268", "3.0+neoforge", "1.21", "26")
+val mc26 = GameVersion("26.1.2", 25, null, "0.155.5", "26.1.2.130", "3.1+neoforge", "26.1")
 
-private fun MinecraftModLoader.containerFeatureName(): String =
-    lowerCamelCaseGradleName("container", toString().lowercase())
-
-class ContainerScope(
-    private val project: Project,
-    val loader: MinecraftModLoader,
-) {
-    val featureName: String = loader.containerFeatureName()
-    val capabilitySuffix: String = loader.toString().lowercase()
-
-    val intermediateOutputsDirectory = project.layout.buildDirectory.dir("libs/intermediates")
-
-    private val includeConfigurationProvider =
-        project.configurations.register(lowerCamelCaseGradleName(featureName, "include")) {
-            isCanBeResolved = true
-            isCanBeConsumed = false
-            isTransitive = false
-
-            attributes {
-                attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, ArtifactTypeDefinition.JAR_TYPE)
-                attribute(REMAPPED_ATTRIBUTE, false)
-                attribute(INCLUDE_TRANSFORMED_OUTPUT_ATTRIBUTE, false)
-                attribute(IncludeTransformationStateAttribute.ATTRIBUTE, IncludeTransformationStateAttribute.None)
+val jei = multiversionDependencies.create("jei") {
+    group = "mezz.jei"
+    resolve(
+        artifact = { loader, mc -> "jei-$mc-${loader.name}" },
+        version = { _, mc ->
+            when (mc) {
+                mc20.mc -> "15.75.0.244"
+                mc21.mc -> "19.76.1.484"
+                mc26.mc -> "29.54.0.123"
+                else -> null
             }
-        }
+        },
+    )
+}
 
-    private val includeDevConfigurationProvider =
-        project.configurations.register(lowerCamelCaseGradleName(featureName, "includeDev")) {
-            isCanBeResolved = true
-            isCanBeConsumed = false
-            isTransitive = false
-
-            attributes {
-                attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, ArtifactTypeDefinition.JAR_TYPE)
-                attribute(REMAPPED_ATTRIBUTE, true)
-                attribute(INCLUDE_TRANSFORMED_OUTPUT_ATTRIBUTE, false)
-                attribute(IncludeTransformationStateAttribute.ATTRIBUTE, IncludeTransformationStateAttribute.None)
-                attribute(RemapNamespaceAttribute.ATTRIBUTE, RemapNamespaceAttribute.INITIAL)
-            }
-        }
-
-    private val embedConfigurations = mutableMapOf<String, NamedDomainObjectProvider<Configuration>>()
-
-    val jarTask = project.tasks.register<ShadowJar>(lowerCamelCaseGradleName(featureName, "jar")) {
-        group = "build"
-        archiveClassifier = loader.toString().lowercase()
-        destinationDirectory = intermediateOutputsDirectory
+fun viewerMod(slug: String, vararg releases: Pair<GameVersion, String>, separator: String = "+") =
+    multiversionDependencies.create(slug) {
+        group = "maven.modrinth"
+        resolve(version = { loader, mc ->
+            releases.firstOrNull { it.first.mc == mc }?.second?.let { "$it$separator${loader.name}" }
+        })
     }
 
-    val includeJarTask: TaskProvider<out IncludesJar> =
-        createPackageTask("includeJar", includeConfigurationProvider)
-    val includeDevJarTask: TaskProvider<out IncludesJar> =
-        createPackageTask(
-            "includesDevJar",
-            includeDevConfigurationProvider,
-            archiveClassifier = "${loader.toString().lowercase()}-dev",
-            toIntermediateOutputs = true,
-        )
+val rei = viewerMod("rei", mc20 to "12.1.785", mc21 to "16.0.799", mc26 to "26.1.819")
+val architectury = viewerMod("architectury-api", mc20 to "9.2.14", mc21 to "13.0.12", mc26 to "20.2.19")
+val clothConfig = viewerMod("cloth-config", mc20 to "11.1.165", mc21 to "15.0.166", mc26 to "26.1.170")
+val emi = viewerMod("emi", mc20 to "1.1.24+${mc20.mc}", mc21 to "1.1.24+${mc21.mc}")
+val rrv = viewerMod("rrv", mc26 to "9.0.4+${mc26.mc}", separator = "-")
 
-    init {
-        project.tasks.build {
-            dependsOn(includeJarTask, includeDevJarTask)
+fun GameVersion.viewers() = listOf(jei, rei, if (this == mc26) rrv else emi)
+
+val selectedViewers = providers.gradleProperty("viewer").orElse("jei").get()
+    .split(',').map { it.trim().lowercase() }.toSet().also { selection ->
+        require(selection == setOf("none") || setOf("jei", "rei", "emi", "rrv").containsAll(selection)) {
+            "Invalid -Pviewer=$selection: use jei, rei, emi, rrv (comma-separated), or none alone"
         }
+    } - "none"
 
-        val containerCapability = "${project.group}:${project.name}-$capabilitySuffix:${project.version}"
-
-        project.configurations.register(lowerCamelCaseGradleName(featureName, "runtimeElements")) {
-            isCanBeResolved = false
-            isCanBeConsumed = true
-            attributes {
-                applyRuntimeVariantAttributes(remapped = false)
-            }
-            outgoing.artifact(includeJarTask)
-            outgoing.capability(containerCapability)
-        }
-
-        project.configurations.register(lowerCamelCaseGradleName(featureName, "devRuntimeElements")) {
-            isCanBeResolved = false
-            isCanBeConsumed = true
-            attributes {
-                applyRuntimeVariantAttributes(remapped = true)
-            }
-            outgoing.artifact(includeDevJarTask)
-            outgoing.capability(containerCapability)
-        }
+// Each version number on Modrinth has separate uploads for the two loaders.
+fun devMod(slug: String, vararg releases: Pair<GameVersion, Pair<String, String>>) =
+    multiversionDependencies.create(slug) {
+        group = "maven.modrinth"
+        resolve(version = { loader, mc ->
+            val ids = releases.firstOrNull { it.first.mc == mc }?.second
+            if (loader == MinecraftModLoader.fabric) ids?.first else ids?.second
+        })
     }
 
-    private fun AttributeContainer.applyRuntimeVariantAttributes(remapped: Boolean) {
-        attribute(Usage.USAGE_ATTRIBUTE, project.objects.named(Usage.JAVA_RUNTIME))
-        attribute(Category.CATEGORY_ATTRIBUTE, project.objects.named(Category.LIBRARY))
-        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, project.objects.named(LibraryElements.JAR))
-        attribute(TargetAttributes.MOD_LOADER, loader)
-        attribute(INCLUDE_TRANSFORMED_OUTPUT_ATTRIBUTE, false)
-        attribute(IncludeTransformationStateAttribute.ATTRIBUTE, IncludeTransformationStateAttribute.None)
-        attribute(REMAPPED_ATTRIBUTE, remapped)
-        if (remapped) {
-            attribute(RemapNamespaceAttribute.ATTRIBUTE, RemapNamespaceAttribute.INITIAL)
+val descriptions = devMod("enchantment-descriptions",
+    mc20 to ("YWWrhjUf" to "OPgBRfTQ"), // 17.1.21
+    mc21 to ("JvXctr2t" to "2J8rg8A0"), // 21.1.8
+    mc26 to ("qmDEL4fc" to "aHC98TCY"), // 26.1.2.1
+)
+val bookshelf = devMod("bookshelf-lib",
+    mc20 to ("A4nZEDyK" to "7eS5OIHj"), // 20.2.15
+    mc21 to ("kpkjWpa5" to "1sdJl7J1"), // 21.1.81
+    mc26 to ("lWvMPtGa" to "SdYuFnrZ"), // 26.1.2.4
+)
+val prickle = devMod("prickle",
+    mc21 to ("Ef7P6Rb7" to "EE1FHDyD"), // 21.1.11
+    mc26 to ("oquULkHC" to "ywGyeUem"), // 26.1.2.2
+)
+
+fun SourceSet.bytecode(release: Int) {
+    tasks.named<JavaCompile>(compileJavaTaskName) { options.release.set(release) }
+    tasks.named<KotlinCompile>(getCompileTaskName("kotlin")) {
+        compilerOptions.jvmTarget.set(JvmTarget.fromTarget(release.toString()))
+    }
+}
+
+fun MinecraftTarget.platform(game: GameVersion) {
+    minecraftVersion.set(game.mc)
+    // Apply mixins at runtime: legacy viewer refmaps and NeoForge package-info break preapplication.
+    mixinPreapplication.set(false)
+    sourceSet.bytecode(game.java)
+    game.parchment?.let { date -> mappings { official(); parchment(date) } }
+    if (this is FabricTarget) {
+        loaderVersion.set("0.20.1")
+        includedClient()
+        fabricApi(project, "${game.api}+${game.mc}")
+        languageSupport(project, "net.fabricmc:fabric-language-kotlin:1.13.11+kotlin.2.3.21")
+    } else {
+        loaderVersion.set(game.forgeLoader)
+        languageSupport(project, "dev.nyon:KotlinLangForge:2.11.2-k2.3.21-${game.klf}")
+    }
+}
+
+fun MinecraftTarget.release(game: GameVersion) {
+    platform(game)
+    tasks.named<ProcessResources>(sourceSet.processResourcesTaskName) {
+        from("icon.png") { into("assets/$moduleId") }
+    }
+    metadata.dependency {
+        modId.set("minecraft")
+        version {
+            start.set(game.minimum)
+            if (this@release !is NeoforgeTarget) game.before?.let { end.set(it) }
         }
     }
-
-    private fun createPackageTask(
-        name: String,
-        configuration: NamedDomainObjectProvider<Configuration>,
-        archiveClassifier: String = loader.toString().lowercase(),
-        toIntermediateOutputs: Boolean = false,
-    ): TaskProvider<out IncludesJar> = when (loader) {
-        MinecraftModLoader.fabric -> project.tasks.register<JarInJar>(lowerCamelCaseGradleName(featureName, name)) {
-            group = "build"
-            this.archiveClassifier = archiveClassifier
-            if (toIntermediateOutputs) {
-                destinationDirectory = intermediateOutputsDirectory
-            }
-            input = jarTask.flatMap { it.archiveFile }
-            manifest.fromJars(serviceOf(), input)
-            fromResolutionResults(configuration)
-        }
-
-        else -> project.tasks.register<JarJar>(lowerCamelCaseGradleName(featureName, name)) {
-            group = "build"
-            this.archiveClassifier = archiveClassifier
-            if (toIntermediateOutputs) {
-                destinationDirectory = intermediateOutputsDirectory
-            }
-            input = jarTask.flatMap { it.archiveFile }
-            manifest.fromJars(serviceOf(), input)
-            fromResolutionResults(configuration)
-        }
+    val target = this
+    dependencies {
+        game.viewers().forEach { modCompileOnly(target, project, it) }
+        modCompileOnly(target, project, architectury)
+        modCompileOnly(target, project, clothConfig)
+        compileOnly.add("me.shedaniel.cloth:basic-math:0.6.1")
     }
-
-    private fun ModuleDependency.withIncludeAttributes() {
-        attributes {
-            attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, ArtifactTypeDefinition.JAR_TYPE)
-            attribute(REMAPPED_ATTRIBUTE, false)
-            attribute(INCLUDE_TRANSFORMED_OUTPUT_ATTRIBUTE, false)
-            attribute(IncludeTransformationStateAttribute.ATTRIBUTE, IncludeTransformationStateAttribute.None)
+    if (this is ForgeLikeTarget) {
+        // Only JEI mixins are Java; they use neither class extensions nor mapped MC selectors.
+        tasks.named<JavaCompile>(sourceSet.compileJavaTaskName) { options.compilerArgs.add("-proc:none") }
+        metadata.dependency {
+            modId.set("preloading_tricks")
+            type.set(CommonMetadata.Dependency.Type.Recommended)
         }
+        val variant = if (this is ForgeTarget) "LexForge" else "NeoForge"
+        tasks.named<Jar>(jarTaskName) { manifest.attributes["ForgeVariant"] = variant }
     }
+}
 
-    private fun ModuleDependency.withIncludeDevAttributes() {
-        attributes {
-            attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, ArtifactTypeDefinition.JAR_TYPE)
-            attribute(REMAPPED_ATTRIBUTE, true)
-            attribute(INCLUDE_TRANSFORMED_OUTPUT_ATTRIBUTE, false)
-            attribute(IncludeTransformationStateAttribute.ATTRIBUTE, IncludeTransformationStateAttribute.None)
-            attribute(RemapNamespaceAttribute.ATTRIBUTE, RemapNamespaceAttribute.INITIAL)
+fun FabricTarget.fabricRelease(game: GameVersion, adapter: String) {
+    release(game)
+    metadata {
+        entrypoint("main") {
+            this.adapter.set("kotlin")
+            value.set("$group.fabric.MoreEnchantmentInfoFabric::init")
         }
-    }
-
-    private fun embedConfigurationName(name: String): String =
-        if (name.isBlank()) {
-            lowerCamelCaseGradleName(featureName, "embed")
+        entrypoint("client") {
+            this.adapter.set("kotlin")
+            value.set("$group.fabric.MoreEnchantmentInfoFabric::clientInit")
+        }
+        entrypoint("jei_mod_plugin") {
+            this.adapter.set("kotlin")
+            value.set("$group.$adapter.jei.JEIMoreEnchantmentInfo")
+        }
+        entrypoint("rei_client") { value.set("$group.$adapter.rei.REIMoreEnchantmentInfo") }
+        if (game == mc26) {
+            entrypoint("rrv_client") { value.set("$group.$adapter.rrv.RRVMoreEnchantmentInfo") }
         } else {
-            lowerCamelCaseGradleName(featureName, "embed", name)
-        }
-
-    private fun Configuration.applyDefaultEmbedAttributes() {
-        attributes {
-            attribute(
-                LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
-                project.objects.named(LibraryElements.CLASSES_AND_RESOURCES)
-            )
-            attribute(INCLUDE_TRANSFORMED_OUTPUT_ATTRIBUTE, false)
-        }
-    }
-
-    private fun Configuration.applyTransformedJarAttributes() {
-        attributes {
-            attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, ArtifactTypeDefinition.JAR_TYPE)
-            attribute(REMAPPED_ATTRIBUTE, false)
-            attribute(INCLUDE_TRANSFORMED_OUTPUT_ATTRIBUTE, true)
-            attribute(IncludeTransformationStateAttribute.ATTRIBUTE, IncludeTransformationStateAttribute.None)
-        }
-    }
-
-    inner class DependenciesScope(private val handler: DependencyHandler) : DependencyHandler by handler {
-        private fun addTo(
-            configuration: NamedDomainObjectProvider<Configuration>,
-            dependencyNotation: Any,
-            configure: ModuleDependency.() -> Unit = {},
-        ): Dependency? {
-            val dependency = handler.add(configuration.get().name, dependencyNotation)
-            if (dependency is ModuleDependency) {
-                dependency.configure()
-            }
-            return dependency
-        }
-
-        fun include(dependencyNotation: Any, configure: ModuleDependency.() -> Unit = {}): Dependency? =
-            addTo(includeConfigurationProvider, dependencyNotation, configure)
-
-        fun includeDev(dependencyNotation: Any, configure: ModuleDependency.() -> Unit = {}): Dependency? =
-            addTo(includeDevConfigurationProvider, dependencyNotation, configure)
-
-        fun embed(dependencyNotation: Any, configure: ModuleDependency.() -> Unit = {}): Dependency? =
-            embed("", dependencyNotation, configure)
-
-        fun embed(name: String, dependencyNotation: Any, configure: ModuleDependency.() -> Unit = {}): Dependency? {
-            val configuration = embedConfigurations[name]
-                ?: throw IllegalArgumentException("embed('$name') is not registered for $featureName")
-            return addTo(configuration, dependencyNotation, configure)
-        }
-
-        fun includeTarget(target: MinecraftTarget) {
-            includeJarTask.configure {
-                dependsOn(target.includeJarTaskName)
-            }
-            includeDevJarTask.configure {
-                dependsOn(target.jarTaskName)
-            }
-
-            include(target(target)) {
-                withIncludeAttributes()
-            }
-            includeDev(target(target)) {
-                withIncludeDevAttributes()
-            }
-        }
-
-        override fun variantOf(
-            dependencyProviderConvertible: ProviderConvertible<MinimalExternalModuleDependency>,
-            variantSpec: Action<in ExternalModuleDependencyVariantSpec>
-        ): Provider<MinimalExternalModuleDependency> {
-            return handler.variantOf(dependencyProviderConvertible, variantSpec)
-        }
-
-        override fun platform(dependencyProvider: Provider<MinimalExternalModuleDependency>): Provider<MinimalExternalModuleDependency> {
-            return handler.platform(dependencyProvider)
-        }
-
-        override fun platform(dependencyProviderConvertible: ProviderConvertible<MinimalExternalModuleDependency>): Provider<MinimalExternalModuleDependency> {
-            return handler.platform(dependencyProviderConvertible)
-        }
-
-        override fun enforcedPlatform(dependencyProviderConvertible: ProviderConvertible<MinimalExternalModuleDependency>): Provider<MinimalExternalModuleDependency> {
-            return handler.enforcedPlatform(dependencyProviderConvertible)
-        }
-
-        override fun testFixtures(dependencyProvider: Provider<MinimalExternalModuleDependency>): Provider<MinimalExternalModuleDependency> {
-            return handler.testFixtures(dependencyProvider)
-        }
-
-        override fun testFixtures(dependencyProviderConvertible: ProviderConvertible<MinimalExternalModuleDependency>): Provider<MinimalExternalModuleDependency> {
-            return handler.testFixtures(dependencyProviderConvertible)
-        }
-    }
-
-    fun embed(
-        name: String = "",
-        configureConfiguration: Configuration.() -> Unit = { applyDefaultEmbedAttributes() },
-        configure: CopySpec.() -> Unit = {},
-    ) {
-        require(name !in embedConfigurations) { "embed('$name') is already registered for $featureName" }
-
-        val configuration = project.configurations.register(embedConfigurationName(name)) {
-            isCanBeResolved = true
-            isTransitive = false
-            configureConfiguration()
-        }
-        embedConfigurations[name] = configuration
-
-        jarTask.configure {
-            from(configuration) {
-                configure()
-            }
-        }
-    }
-
-    fun dependencies(block: DependenciesScope.() -> Unit) {
-        DependenciesScope(project.dependencies).block()
-    }
-
-    fun jar(block: ShadowJar.() -> Unit) {
-        jarTask.configure(block)
-    }
-}
-
-fun ClocheExtension.container(
-    loader: MinecraftModLoader,
-    block: ContainerScope.() -> Unit,
-): ContainerScope = ContainerScope(project, loader).apply(block)
-
-fun ClocheDependencyHandler.container(container: ContainerScope): Dependency =
-    project.dependencies.project(":").apply {
-        capabilities {
-            requireFeature(container.capabilitySuffix)
-        }
-
-        attributes {
-            attribute(REMAPPED_ATTRIBUTE, true)
-            attribute(IncludeTransformationStateAttribute.ATTRIBUTE, IncludeTransformationStateAttribute.None)
-        }
-    }
-
-fun DependencyHandler.container(container: ContainerScope): Dependency =
-    project.dependencies.project(":").apply {
-        capabilities {
-            requireFeature(container.capabilitySuffix)
-        }
-
-        attributes {
-            attribute(REMAPPED_ATTRIBUTE, true)
-            attribute(IncludeTransformationStateAttribute.ATTRIBUTE, IncludeTransformationStateAttribute.None)
-        }
-    }
-
-// endregion
-
-// region Attribute Compatibility Rules
-
-class MinecraftVersionCompatibilityRule : AttributeCompatibilityRule<String> {
-    override fun execute(details: CompatibilityCheckDetails<String>) {
-        details.compatible()
-    }
-}
-
-class MinecraftModLoaderCompatibilityRule : AttributeCompatibilityRule<MinecraftModLoader> {
-    override fun execute(details: CompatibilityCheckDetails<MinecraftModLoader>) {
-        if (details.producerValue == MinecraftModLoader.common) {
-            details.compatible()
+            entrypoint("emi") { value.set("$group.$adapter.emi.EmiMoreEnchantmentInfo") }
         }
     }
 }
 
-dependencies {
-    attributesSchema {
-        attribute(TargetAttributes.MINECRAFT_VERSION) {
-            compatibilityRules.add(MinecraftVersionCompatibilityRule::class)
-        }
-        attribute(TargetAttributes.MOD_LOADER) {
-            compatibilityRules.add(MinecraftModLoaderCompatibilityRule::class)
-        }
-        attribute(TargetAttributes.CLOCHE_MINECRAFT_VERSION) {
-            compatibilityRules.add(MinecraftVersionCompatibilityRule::class)
-        }
-        attribute(TargetAttributes.CLOCHE_MOD_LOADER) {
-            compatibilityRules.add(MinecraftModLoaderCompatibilityRule::class)
+fun MinecraftTarget.development(game: GameVersion) {
+    platform(game)
+    minecraftDefaults(project)
+    runs {
+        client {
+            jvmArguments("-Dmixin.debug.verbose=true", "-Dmixin.debug.export=true", "-Dclasstransform.dumpClasses=true")
         }
     }
+    val target = this
+    val available = game.viewers().associateBy { it.name }
+    val unsupported = selectedViewers - available.keys
+    if (unsupported.isNotEmpty()) {
+        // All targets are configured together; reject only the client actually launched.
+        val clientTask = sourceSet.getTaskName("run", "client")
+        val message = "Unsupported viewer(s) $unsupported for Minecraft ${game.mc}; available: ${available.keys}"
+        if (gradle.startParameter.taskNames.any { it.substringAfterLast(':') == clientTask }) {
+            throw GradleException(message)
+        }
+        tasks.withType<JavaExec>().configureEach {
+            if (name == clientTask) doFirst { throw GradleException(message) }
+        }
+    }
+    dependencies {
+        selectedViewers.mapNotNull { available[it] }.forEach { modRuntimeOnly(target, project, it) }
+        if ("rei" in selectedViewers) {
+            modRuntimeOnly(target, project, architectury)
+            modRuntimeOnly(target, project, clothConfig)
+            runtimeOnly.add("me.shedaniel.cloth:basic-math:0.6.1")
+        }
+        modRuntimeOnly(target, project, descriptions)
+        modRuntimeOnly(target, project, bookshelf)
+        if (game != mc20) modRuntimeOnly(target, project, prickle)
+    }
+    val preloading = if (this is ForgeLikeTarget) "settingdust.preloading_tricks:PreloadingTricks:3.5.13" else null
+    developmentTarget(project, preloadingTricks = preloading) { runtimeFinal() }
 }
-
-// endregion
 
 cloche {
-    // region Metadata & Mappings
-
     metadata {
-        modId = id
-        name = rootProject.property("name").toString()
-        description = rootProject.property("description").toString()
-        license = "Apache License 2.0"
-        icon = "assets/$id/icon.png"
-        sources = source
-        issues = "$source/issues"
-        author("SettingDust")
-
-        dependency {
-            modId = "minecraft"
-            type = CommonMetadata.Dependency.Type.Required
-            version {
-                start = "1.20.1"
-            }
-        }
+        modId.set(moduleId)
+        name.set(project.property("name").toString())
+        description.set(project.property("description").toString())
+        license.set("Apache License 2.0")
+        icon.set("assets/$moduleId/icon.png")
+        sources.set(sourcesUrl)
+        issues.set("$sourcesUrl/issues")
+        author(project.property("author").toString())
     }
 
-    mappings {
-        official()
+    val rootCommon = common {}
+    val shared = common("common:common") {
+        sourceSet.bytecode(17)
+        mixins.from(file("src/common/common/main/resources/$moduleId.mixins.json"))
+        dependencies { compileOnly.add("org.spongepowered:mixin:0.8.7") }
+    }
+    val common20 = common("common:20.1") { dependsOn(shared); sourceSet.bytecode(17) }
+    val common21 = common("common:21.1") { dependsOn(shared); sourceSet.bytecode(21) }
+    val common26 = common("common:26.1") { dependsOn(shared); sourceSet.bytecode(25) }
+    val fabricShared = common("fabric:common") { dependsOn(shared); sourceSet.bytecode(17) }
+    val neoShared = common("neoforge:game:common") {
+        dependsOn(shared)
+        sourceSet.bytecode(21)
+        mixins.from(file("src/neoforge/game/common/main/resources/$moduleId.neoforge.mixins.json"))
     }
 
-    // endregion
-
-    // region Common Targets
-
-    common()
-
-    val commonMain = common("common:common") {
-        mixins.from(file("src/common/common/main/resources/$id.mixins.json"))
-        // accessWideners.from(file("src/common/common/main/resources/$id.accessWidener"))
-
+    val fabric20 = fabric("fabric:20.1") {
+        dependsOn(common20, fabricShared)
+        fabricRelease(mc20, "v20")
+    }
+    val fabric21 = fabric("fabric:21.1") {
+        dependsOn(common21, fabricShared)
+        fabricRelease(mc21, "v21")
+    }
+    val fabric26 = fabric("fabric:26.1") {
+        dependsOn(common26, fabricShared)
+        fabricRelease(mc26, "v26")
+    }
+    val forge20 = forge("forge:game") {
+        dependsOn(common20)
+        release(mc20)
+        mixins.from(file("src/forge/game/main/resources/$moduleId.forge.mixins.json"))
         dependencies {
-            compileOnly("org.spongepowered:mixin:0.8.7")
+            implementation.add("org.spongepowered:mixin:0.8.7")
+            compileOnly.add("io.github.llamalad7:mixinextras-common:0.5.5")
+            implementation.add("io.github.llamalad7:mixinextras-forge:0.5.5")
         }
     }
-
-    val common201 = common("common:20.1") {
-        dependsOn(commonMain)
-        // mixins.from("src/common/20.1/main/resources/$id.20_1.mixins.json")
-    }
-
-    val common211 = common("common:21.1") {
-        dependsOn(commonMain)
-        // mixins.from("src/common/21.1/main/resources/$id.21_1.mixins.json")
-    }
-    val common261 = common("common:26.1") {
-        dependsOn(commonMain)
-        // mixins.from("src/common/26.1/main/resources/$id.26_1.mixins.json")
-    }
-
-    // endregion
-
-    // region Game Targets
-
-
-    // endregion
-
-    // region Shared Target Defaults
-
-    targets.withType<FabricTarget> {
-        loaderVersion = "0.19.2"
-
-        includedClient()
-
+    val neo21 = neoforge("neoforge:game:21.1") {
+        dependsOn(common21, neoShared)
+        release(mc21)
+        // The merged jar retains the 1.21 descriptor; RRV reads this key from [[mods]].
         metadata {
-            entrypoint("main") {
-                adapter = "kotlin"
-                value = "$group.fabric.MoreEnchantmentInfoFabric::init"
-            }
-
-            entrypoint("client") {
-                adapter = "kotlin"
-                value = "$group.fabric.MoreEnchantmentInfoFabric::clientInit"
-            }
-
-            dependency {
-                modId = "fabric-api"
-                type = CommonMetadata.Dependency.Type.Required
-            }
-
-            dependency {
-                modId = "fabric-language-kotlin"
-                type = CommonMetadata.Dependency.Type.Required
-            }
-
-        }
-        dependencies {
-            fabricApi(minecraftVersion.map(String::fabricApiVersion))
-
-            modImplementation(catalog.fabric.language.kotlin)
-        }
-    }
-
-    targets.withType<ForgeTarget> {
-        loaderVersion.set(minecraftVersion.map(String::forgeLoaderVersion))
-    }
-
-    targets.withType<NeoforgeTarget> {
-        loaderVersion.set(minecraftVersion.map(String::neoForgeLoaderVersion))
-    }
-
-    targets.all {
-        if (isVersionTarget()) {
-            disableVersionTemplateTasks()
-        }
-
-        runs {
-            (client as LazyConfigurableInternal<MinecraftRunConfiguration>).onConfigured {
-                it.jvmArguments(
-                    "-Dmixin.debug.verbose=true",
-                    "-Dmixin.debug.export=true",
-                    "-Dclasstransform.dumpClasses=true"
-                )
-            }
-        }
-
-        mappings {
-            minecraftVersion.orNull
-                ?.let(String::parchmentVersion)
-                ?.let(::parchment)
-        }
-    }
-    // endregion
-
-    // region Main Targets - Fabric
-
-    val fabricCommon = common("fabric:common") {
-        dependsOn(commonMain)
-        // mixins.from(file("src/fabric/common/main/resources/$id.fabric.mixins.json"))
-    }
-
-    val fabric201 = fabric("fabric:20.1") {
-        dependsOn(common201, fabricCommon)
-
-        minecraftVersion = "1.20.1"
-
-        metadata {
-            entrypoint("jei_mod_plugin") {
-                adapter = "kotlin"
-                value = "$group.v20.jei.JEIMoreEnchantmentInfo"
-            }
-
-            dependency {
-                modId = "minecraft"
-                type = CommonMetadata.Dependency.Type.Required
-                version {
-                    start = "1.20.1"
-                    end = "1.21"
-                }
-            }
-        }
-
-        dependencies {
-            modImplementation(catalog.jei.mc1201.fabric)
-        }
-    }
-
-    val fabric211 = fabric("fabric:21.1") {
-        dependsOn(common211, fabricCommon)
-
-        minecraftVersion = "1.21.1"
-
-        metadata {
-            entrypoint("jei_mod_plugin") {
-                adapter = "kotlin"
-                value = "$group.v21.jei.JEIMoreEnchantmentInfo"
-            }
-
-            dependency {
-                modId = "minecraft"
-                type = CommonMetadata.Dependency.Type.Required
-                version {
-                    start = "1.21"
-                    end = "26"
-                }
-            }
-        }
-
-        dependencies {
-            modImplementation(catalog.jei.mc1211.fabric)
-        }
-    }
-
-    val fabric261 = fabric("fabric:26.1") {
-        dependsOn(common261, fabricCommon)
-
-        minecraftVersion = "26.1.2"
-
-        metadata {
-            entrypoint("jei_mod_plugin") {
-                adapter = "kotlin"
-                value = "$group.v26.jei.JEIMoreEnchantmentInfo"
-            }
-
-            dependency {
-                modId = "minecraft"
-                type = CommonMetadata.Dependency.Type.Required
-                version {
-                    start = "26.1"
-                }
-            }
-        }
-
-        dependencies {
-            modImplementation(catalog.jei.mc2612.fabric)
-        }
-    }
-
-    // endregion
-
-    // region Main Targets - Forge
-
-    val forgeGame = forge("forge:game") {
-        dependsOn(common201)
-
-        minecraftVersion = "1.20.1"
-
-        mixins.from("src/forge/game/main/resources/$id.forge.mixins.json")
-
-        metadata {
-            modLoader = "klf"
-            loaderVersion {
-                start = "1"
-            }
-
-            dependency {
-                modId = "minecraft"
-                type = CommonMetadata.Dependency.Type.Required
-                version {
-                    start = "1.20.1"
-                    end = "1.21"
-                }
-            }
-
-            dependency {
-                modId = "preloading_tricks"
-                type = CommonMetadata.Dependency.Type.Recommended
-            }
-        }
-
-        repositories {
-            maven("https://repo.spongepowered.org/maven") {
-                content {
-                    includeGroup("org.spongepowered")
-                }
-            }
-        }
-
-        dependencies {
-            implementation("org.spongepowered:mixin:0.8.7")
-            compileOnly(catalog.mixinextras.common)
-            implementation(catalog.mixinextras.forge)
-
-            modImplementation(catalog.klf.mc20.forge)
-            modImplementation(catalog.jei.mc1201.forge)
-        }
-
-        tasks {
-            named<Jar>(lowerCamelCaseGradleName(featureName, "jar")) {
-                manifest {
-                    attributes(
-                        "ForgeVariant" to "LexForge"
-                    )
-                }
+            withToml {
+                val toml = asString()
+                val mods = "[[mods]]"
+                val start = toml.indexOf(mods)
+                check(start >= 0) { "Missing NeoForge mod entry" }
+                toml.insert(start + mods.length, "\nrrv_client = \"settingdust.more_enchantment_info.v26.rrv.RRVMoreEnchantmentInfo\"")
             }
         }
     }
-
-    // endregion
-
-    // region Main Targets - NeoForge
-    val neoforgeGameCommon = common("neoforge:game:common") {
-        dependsOn(commonMain)
-
-        mixins.from("src/neoforge/game/common/main/resources/$id.neoforge.mixins.json")
+    val neo26 = neoforge("neoforge:game:26.1") {
+        dependsOn(common26, neoShared)
+        release(mc26)
     }
 
-    val neoforgeGame211 = neoforge("neoforge:game:21.1") {
-        dependsOn(common211, neoforgeGameCommon)
-
-        minecraftVersion = "1.21.1"
-
-        metadata {
-            modLoader = "klf"
-            loaderVersion {
-                start = "1"
-            }
-
-            dependency {
-                modId = "minecraft"
-                type = CommonMetadata.Dependency.Type.Required
-                version {
-                    start = "1.21"
-                }
-            }
-
-            dependency {
-                modId = "preloading_tricks"
-                type = CommonMetadata.Dependency.Type.Recommended
-            }
+    packaging(dev = true) {
+        val fabric = fabricContainer("fabricBundle") {
+            id = "${moduleId}_container"
+            minimumLoader = "0.18"
+            minimumMinecraft = mc20.mc
+            members(fabric26, fabric21, fabric20)
         }
-
-        dependencies {
-            modImplementation(catalog.klf.mc21.neoforge)
-            modImplementation(catalog.jei.mc1211.neoforge)
+        fabric.compatibility = MinecraftRange(mc20.mc, mc26.mc)
+        val forge = container("forgeBundle", MinecraftModLoader.forge) {
+            includeTarget(forge20)
+            contents { manifest.attributes["FMLModType"] = "GAMELIBRARY" }
         }
-
-        tasks {
-            named<Jar>(lowerCamelCaseGradleName(featureName, "jar")) {
-                manifest {
-                    attributes(
-                        "ForgeVariant" to "NeoForge"
-                    )
-                }
+        // NeoForge loads a single mod with both version adapters and the 1.21+ descriptor.
+        val merged = container("neoforgeMerged", MinecraftModLoader.neoforge) {
+            // Keep shared classes at Java 21; only the 26.x adapters require Java 25.
+            embedTarget(neo26) {
+                include("**/v26/**", "META-INF/services/**", "META-INF/*.kotlin_module",
+                    "META-INF/accesstransformer.cfg", "$moduleId.26_1.mixins.json")
             }
+            embedTarget(neo21)
         }
+        val neo = container("neoforgeBundle", MinecraftModLoader.neoforge) {
+            compatibility = MinecraftRange(mc21.mc, mc26.mc)
+            includePart(merged, project.group.toString(), "${project.name}-neoforge-merged", project.version.toString())
+            contents { manifest.attributes["FMLModType"] = "GAMELIBRARY" }
+        }
+        finalJar { parts(fabric, forge, neo) }
     }
 
-    val neoforgeGame261 = neoforge("neoforge:game:26.1") {
-        dependsOn(common261, neoforgeGameCommon)
-
-        minecraftVersion = "26.1.2"
-
-        metadata {
-            modLoader = "klf"
-            loaderVersion {
-                start = "1"
-            }
-
-            dependency {
-                modId = "minecraft"
-                type = CommonMetadata.Dependency.Type.Required
-                version {
-                    start = "26.1"
-                }
-            }
-
-            dependency {
-                modId = "preloading_tricks"
-                type = CommonMetadata.Dependency.Type.Recommended
-            }
-        }
-
-        dependencies {
-            modImplementation(catalog.klf.mc26.neoforge)
-
-            modImplementation(catalog.jei.mc2612.neoforge)
-        }
-
-        tasks {
-            named<Jar>(lowerCamelCaseGradleName(featureName, "jar")) {
-                manifest {
-                    attributes(
-                        "ForgeVariant" to "NeoForge"
-                    )
-                }
-            }
-
-            named(generateModsManifestTaskName) {
-                enabled = false
-            }
-        }
-    }
-
-    // endregion
-
-    // region Containers
-
-    // region Fabric Container
-
-    val fabricContainer = container(loader = MinecraftModLoader.fabric) {
-        val metadataDirectory = project.layout.buildDirectory.dir("generated")
-            .map { it.dir("metadata").dir(featureName) }
-        val generateModJson =
-            tasks.register<GenerateFabricModJson>(lowerCamelCaseGradleName(featureName, "generateModJson")) {
-                modId = "${id}_container"
-                metadata = objects.newInstance(FabricMetadata::class.java, fabric201).apply {
-                    license.value(cloche.metadata.license)
-                    dependencies.value(cloche.metadata.dependencies)
-                }
-                loaderDependencyVersion = "0.18"
-                output.set(metadataDirectory.map { it.file("fabric.mod.json") })
-            }
-
-        dependencies {
-            includeTarget(fabric261)
-            includeTarget(fabric211)
-            includeTarget(fabric201)
-        }
-
-        jar {
-            dependsOn(generateModJson)
-            from(metadataDirectory)
-        }
-    }
-
-    // endregion
-
-    // region NeoForge Container
-
-    val forgeContainer = container(loader = MinecraftModLoader.forge) {
-        dependencies {
-            includeTarget(forgeGame)
-        }
-
-        jar {
-            manifest {
-                attributes(
-                    "FMLModType" to "GAMELIBRARY"
-                )
-            }
-        }
-    }
-
-    // endregion
-
-    // region NeoForge Container
-
-    val neoforgeContainer = container(loader = MinecraftModLoader.neoforge) {
-        val neoforgeMergedJar = tasks.register<ShadowJar>(lowerCamelCaseGradleName(featureName, "mergedJar")) {
-            group = "build"
-            archiveClassifier = "${loader.toString().lowercase()}-merged"
-            destinationDirectory = intermediateOutputsDirectory
-            configurations = emptyList()
-
-            for (target in listOf(neoforgeGame261,neoforgeGame211)) {
-                val output = tasks.named<Jar>(target.includeJarTaskName).flatMap { it.archiveFile }
-                from(project.zipTree(output))
-
-                manifest.fromJars(serviceOf(), output)
-            }
-
-            mergeServiceFiles()
-            append("META-INF/accesstransformer.cfg")
-            transform(PreserveFirstFoundResourceTransformer::class.java)
-        }
-
-        val neoforgeMergedDevJar = tasks.register<ShadowJar>(lowerCamelCaseGradleName(featureName, "mergedDevJar")) {
-            group = "build"
-            archiveClassifier = "${loader.toString().lowercase()}-merged-dev"
-            destinationDirectory = intermediateOutputsDirectory
-            configurations = emptyList()
-
-            for (target in listOf(neoforgeGame261,neoforgeGame211)) {
-                val output = tasks.named<Jar>(target.jarTaskName).flatMap { it.archiveFile }
-                from(project.zipTree(output))
-
-                manifest.fromJars(serviceOf(), output)
-            }
-
-            mergeServiceFiles()
-            append("META-INF/accesstransformer.cfg")
-            transform(PreserveFirstFoundResourceTransformer::class.java)
-        }
-
-        val mergedRuntimeElements =
-            configurations.register(lowerCamelCaseGradleName(featureName, "mergedRuntimeElements")) {
-                isCanBeResolved = false
-                isCanBeConsumed = true
-
-                attributes {
-                    attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
-                    attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
-                    attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
-                    attribute(TargetAttributes.MOD_LOADER, loader)
-                    attribute(INCLUDE_TRANSFORMED_OUTPUT_ATTRIBUTE, false)
-                    attribute(IncludeTransformationStateAttribute.ATTRIBUTE, IncludeTransformationStateAttribute.None)
-                    attribute(REMAPPED_ATTRIBUTE, false)
-                }
-
-                outgoing.artifact(neoforgeMergedJar)
-            }
-
-        val mergedDevRuntimeElements =
-            configurations.register(lowerCamelCaseGradleName(featureName, "mergedDevRuntimeElements")) {
-                isCanBeResolved = false
-                isCanBeConsumed = true
-
-                attributes {
-                    attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
-                    attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
-                    attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
-                    attribute(TargetAttributes.MOD_LOADER, loader)
-                    attribute(INCLUDE_TRANSFORMED_OUTPUT_ATTRIBUTE, false)
-                    attribute(IncludeTransformationStateAttribute.ATTRIBUTE, IncludeTransformationStateAttribute.None)
-                    attribute(REMAPPED_ATTRIBUTE, true)
-                    attribute(RemapNamespaceAttribute.ATTRIBUTE, RemapNamespaceAttribute.INITIAL)
-                }
-
-                outgoing.artifact(neoforgeMergedDevJar)
-            }
-
-        dependencies {
-            include(project(":", mergedRuntimeElements.name))
-            includeDev(project(":", mergedDevRuntimeElements.name))
-        }
-
-        jar {
-            manifest {
-                attributes(
-                    "FMLModType" to "GAMELIBRARY"
-                )
-            }
-        }
-    }
-
-    // endregion
-
-    // endregion
-
-    // region Version Targets
-
-    // region Fabric Version Targets
-
-    fabric("version:fabric:20.1") {
-        minecraftVersion = "1.20.1"
-
-        runs { client() }
-
-        dependencies {
-            modRuntimeOnly(skipIncludeTransformation(project(":"))) {
-                isTransitive = false
-            }
-
-            modRuntimeOnly(catalog.fabric.language.kotlin)
-
-            modRuntimeOnly(catalog.jei.mc1201.fabric)
-
-            modRuntimeOnly(catalog.enchantmentDescriptions.mc1201.fabric)
-            modRuntimeOnly(catalog.bookshelf.mc1201.fabric)
-        }
-    }
-
-    fabric("version:fabric:21.1") {
-        minecraftVersion = "1.21.1"
-
-        runs { client() }
-
-        dependencies {
-            modRuntimeOnly(skipIncludeTransformation(project(":"))) {
-                isTransitive = false
-            }
-
-            modRuntimeOnly(catalog.fabric.language.kotlin)
-
-            modRuntimeOnly(catalog.jei.mc1211.fabric)
-
-            modRuntimeOnly(catalog.enchantmentDescriptions.mc1211.fabric)
-            modRuntimeOnly(catalog.bookshelf.mc1211.fabric)
-            modRuntimeOnly(catalog.prickle.mc1211.fabric)
-        }
-    }
-
-    fabric("version:fabric:26.1") {
-        minecraftVersion = "26.1.2"
-
-        runs { client() }
-
-        dependencies {
-            modRuntimeOnly(skipIncludeTransformation(project(":"))) {
-                isTransitive = false
-            }
-
-            modRuntimeOnly(catalog.fabric.language.kotlin)
-
-            modRuntimeOnly(catalog.jei.mc2612.fabric)
-
-            modRuntimeOnly(catalog.enchantmentDescriptions.mc261.fabric)
-            modRuntimeOnly(catalog.bookshelf.mc261.fabric)
-            modRuntimeOnly(catalog.prickle.mc261.fabric)
-        }
-    }
-
-    // endregion
-
-    // region Forge Version Targets
-
-    forge("version:forge:20.1") {
-        minecraftVersion = "1.20.1"
-
-        runs {
-            client {
-                env("MOD_CLASSES", "")
-            }
-        }
-
-        dependencies {
-            modRuntimeOnly(project(":")) {
-                isTransitive = false
-            }
-
-            legacyClasspath(catalog.preloadingTricks) {
-                isTransitive = false
-            }
-
-            modRuntimeOnly(catalog.klf.mc20.forge)
-
-            modRuntimeOnly(catalog.jei.mc1201.forge)
-
-            modRuntimeOnly(catalog.enchantmentDescriptions.mc1201.forge)
-            modRuntimeOnly(catalog.bookshelf.mc1201.forge)
-        }
-    }
-
-    // endregion
-
-    // region NeoForge Version Targets
-
-    neoforge("version:neoforge:21.1") {
-        minecraftVersion = "1.21.1"
-
-        runs {
-            client {
-                env("MOD_CLASSES", "")
-            }
-        }
-
-        dependencies {
-            modRuntimeOnly(project(":")) {
-                isTransitive = false
-            }
-
-            legacyClasspath(catalog.preloadingTricks) {
-                isTransitive = false
-            }
-
-            modRuntimeOnly(catalog.klf.mc21.neoforge)
-
-            modRuntimeOnly(catalog.jei.mc1211.neoforge)
-
-            modRuntimeOnly(catalog.enchantmentDescriptions.mc1211.neoforge)
-            modRuntimeOnly(catalog.bookshelf.mc1211.neoforge)
-            modRuntimeOnly(catalog.prickle.mc1211.neoforge)
-        }
-    }
-
-    neoforge("version:neoforge:26.1") {
-        minecraftVersion = "26.1.2"
-
-        runs {
-            client {
-                env("MOD_CLASSES", "")
-            }
-        }
-
-        dependencies {
-            modRuntimeOnly(project(":")) {
-                isTransitive = false
-            }
-
-            legacyClasspath(catalog.preloadingTricks) {
-                isTransitive = false
-            }
-
-            modRuntimeOnly(catalog.klf.mc26.neoforge)
-
-            modRuntimeOnly(catalog.jei.mc2612.neoforge)
-
-            modRuntimeOnly(catalog.enchantmentDescriptions.mc261.neoforge)
-            modRuntimeOnly(catalog.bookshelf.mc261.neoforge)
-            modRuntimeOnly(catalog.prickle.mc261.neoforge)
-        }
-    }
-
-    // endregion
-
-    // endregion
-
-    // region Final Jar
-    tasks {
-        withType<ProcessResources> {
-            duplicatesStrategy = DuplicatesStrategy.WARN
-        }
-
-        withType<Jar> {
-            duplicatesStrategy = DuplicatesStrategy.WARN
-        }
-
-        shadowJar {
-            enabled = false
-        }
-
-        class ForgeMetadataTransformer : ResourceTransformer {
-            private val gson = GsonBuilder().setPrettyPrinting().create()
-            private val collected = JsonArray()
-            private val path = "META-INF/jarjar/metadata.json"
-            private var transformed = false
-
-            override fun canTransformResource(element: FileTreeElement): Boolean {
-                return element.path == path
-            }
-
-            override fun transform(context: TransformerContext) {
-                context.inputStream.use { input ->
-                    val json = gson.fromJson(input.reader(Charsets.UTF_8), JsonObject::class.java)
-                    val jars = json.getAsJsonArray("jars")
-                    jars?.forEach { collected.add(it) }
-                    transformed = true
-                }
-            }
-
-            override fun hasTransformedResource(): Boolean = transformed
-
-            override fun modifyOutputStream(os: ZipOutputStream, preserveFileTimestamps: Boolean) {
-                if (collected.size() == 0) return
-
-                val merged = JsonObject().apply {
-                    add("jars", collected)
-                }
-
-                os.putNextEntry(ZipEntry(path))
-                os.write(gson.toJson(merged).toByteArray(StandardCharsets.UTF_8))
-                os.closeEntry()
-            }
-        }
-
-        val shadowMergedDevJar by registering(ShadowJar::class) {
-            archiveClassifier = "dev"
-            configurations = emptyList()
-
-            for (container in listOf(fabricContainer, forgeContainer, neoforgeContainer)) {
-                val output = container.includeDevJarTask.flatMap { it.archiveFile }
-                from(project.zipTree(output))
-
-                manifest.fromJars(serviceOf(), output)
-            }
-
-            mergeServiceFiles()
-            append("META-INF/accesstransformer.cfg")
-
-            transform<ForgeMetadataTransformer>()
-            transform<PreserveFirstFoundResourceTransformer>()
-        }
-
-        val shadowMergedJar by registering(ShadowJar::class) {
-            archiveClassifier = ""
-            configurations = emptyList()
-
-            for (container in listOf(fabricContainer, forgeContainer, neoforgeContainer)) {
-                val output = container.includeJarTask.flatMap { it.archiveFile }
-                from(project.zipTree(output))
-
-                manifest.fromJars(serviceOf(), output)
-            }
-
-            mergeServiceFiles()
-            append("META-INF/accesstransformer.cfg")
-            
-            transform<ForgeMetadataTransformer>()
-            transform<PreserveFirstFoundResourceTransformer>()
-        }
-
-        val shadowSourcesJar by registering(ShadowJar::class) {
-            dependsOn(cloche.targets.map { it.generateModsManifestTaskName })
-
-            mergeServiceFiles()
-            archiveClassifier.set("sources")
-            from(sourceSets.map { it.allSource })
-
-            doFirst {
-                manifest {
-                    from(source.filter { it.name.equals("MANIFEST.MF") }.toList())
-                }
-            }
-        }
-
-        build {
-            dependsOn(shadowMergedDevJar, shadowMergedJar, shadowSourcesJar)
-        }
-
-        jar {
-            enabled = false
-        }
-
-        afterEvaluate {
-            (components["java"] as AdhocComponentWithVariants).apply {
-                configurations {
-                    shadowRuntimeElements {
-                        // Shadow plugin registers an extra shadowRuntimeElements variant.
-                        // Keep it out of published metadata to avoid a duplicate runtime slot.
-                        withVariantsFromConfiguration(this) {
-                            skip()
-                        }
-                    }
-
-                    runtimeElements {
-                        // Replace the default jar artifact with shadowMergedJar so that
-                        // run configs that resolve runtimeElements properly depend on shadowMergedJar.
-                        outgoing.artifacts.clear()
-                        outgoing.artifact(shadowMergedJar)
-
-                        // Re-add the dev (remapped=true) variant pointing to shadowMergedDevJar.
-                        outgoing.variants.create("remapped") {
-                            attributes {
-                                attribute(REMAPPED_ATTRIBUTE, true)
-                                attribute(RemapNamespaceAttribute.ATTRIBUTE, RemapNamespaceAttribute.INITIAL)
-                            }
-                            artifact(shadowMergedDevJar)
-                        }
-
-                        addVariantsFromConfiguration(this) {
-                            if (configurationVariant.name in listOf("classes", "resources")) {
-                                skip()
-                            }
-                            mapToMavenScope("runtime")
-                        }
-                    }
-                }
-
-                val testTargets = cloche.targets.filter { it.isVersionTarget() }
-
-                testTargets.forEach { target ->
-                    for (variant in listOf(
-                        "${target.featureName}ApiElements",
-                        "${target.featureName}RuntimeElements"
-                    )) {
-                        configurations.named(variant) {
-                            withVariantsFromConfiguration(this) {
-                                skip()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    // endregion
+    fabric("version:fabric:20.1") { development(mc20) }
+    fabric("version:fabric:21.1") { development(mc21) }
+    fabric("version:fabric:26.1") { development(mc26) }
+    forge("version:forge:20.1") { development(mc20) }
+    neoforge("version:neoforge:21.1") { development(mc21) }
+    neoforge("version:neoforge:26.1") { development(mc26) }
+    targets.filter { it.name.startsWith("version:") }.forEach { it.dependsOn.remove(rootCommon) }
 }
 
-// region Extension Properties
-
-fun String.fabricApiVersion(): String? = when (this) {
-    "1.20.1" -> "0.92.7"
-    "1.21.1" -> "0.116.10"
-    "26.1.2" -> "0.145.4"
-    else -> null
+tasks.withType<JavaExec>().configureEach {
+    if (name.startsWith("runVersion")) doFirst { workingDir.mkdirs() }
 }
 
-fun String.parchmentVersion(): String? = when (this) {
-    "1.20.1" -> "2023.09.03"
-    "1.21.1" -> "2024.11.17"
-    else -> null
-}
-
-fun String.forgeLoaderVersion(): String? = when (this) {
-    "1.20.1" -> "47.4.20"
-    else -> null
-}
-
-fun String.neoForgeLoaderVersion(): String? = when (this) {
-    "1.21.1" -> "21.1.228"
-    "26.1.2" -> "26.1.2.30-beta"
-    else -> null
-}
-
-fun MinecraftTarget.isVersionTarget(): Boolean = name.startsWith("version:")
-
-fun MinecraftTarget.disableVersionTemplateTasks() {
-    tasks {
-        named(generateModsManifestTaskName) { enabled = false }
-        named(jarTaskName) { enabled = false }
-        named(remapJarTaskName) { enabled = false }
-        named(includeJarTaskName) { enabled = false }
-    }
-}
-
-val SourceSet.includeJarTaskName: String
-    get() = lowerCamelCaseGradleName(takeUnless(SourceSet::isMain)?.name, "includeJar")
-
-val MinecraftTarget.includeJarTaskName: String
-    get() = when (this) {
-        is FabricTarget -> sourceSet.includeJarTaskName
-        is ForgeLikeTarget -> sourceSet.includeJarTaskName
-        else -> throw IllegalArgumentException("Unsupported target $this")
-    }
-
-val FabricTarget.generateModsJsonTaskName: String
-    get() = lowerCamelCaseGradleName("generate", featureName, "ModJson")
-
-val ForgeLikeTarget.generateModsTomlTaskName: String
-    get() = lowerCamelCaseGradleName("generate", featureName, "modsToml")
-
-val MinecraftTarget.generateModsManifestTaskName: String
-    get() = when (this) {
-        is FabricTarget -> generateModsJsonTaskName
-        is ForgeLikeTarget -> generateModsTomlTaskName
-        else -> throw IllegalArgumentException("Unsupported target $this")
-    }
-
-val MinecraftTarget.jarTaskName: String
-    get() = lowerCamelCaseGradleName(featureName, "jar")
-
-val MinecraftTarget.remapJarTaskName: String
-    get() = lowerCamelCaseGradleName(featureName, "remapJar")
-
-val MinecraftTarget.accessWidenTaskName: String
-    get() = lowerCamelCaseGradleName("accessWiden", featureName, "minecraft")
-
-val MinecraftTarget.decompileMinecraftTaskName: String
-    get() = lowerCamelCaseGradleName("decompile", featureName, "minecraft")
-
-// endregion
+// Retain legacy command lines while the standard plugin owns all archive outputs.
+tasks.register("shadowMergedJar") { dependsOn("finalJar") }
+tasks.register("shadowMergedDevJar") { dependsOn("finalDevJar") }
+tasks.register("shadowSourcesJar") { dependsOn("finalSourcesJar") }
