@@ -84,7 +84,11 @@ jobs:
 
           game-versions: |
             1.20.1
-            [1.21,)
+            ~1.21.0
+            ~26.1.0
+            ~26.2.0
+            ~26.3.0
+            ~26.4.0
 
           game-version-filter: releases
 
