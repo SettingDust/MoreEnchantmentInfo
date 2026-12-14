@@ -25,7 +25,10 @@ val sourcesUrl = property("source").toString()
 repositories {
     exclusiveContent {
         forRepository { maven("https://maven.blamejared.com/") }
-        filter { includeGroup("mezz.jei") }
+        filter {
+            includeGroup("mezz.jei")
+            includeGroup("net.mezzdev.config")
+        }
     }
     maven("https://raw.githubusercontent.com/settingdust/maven/main/repository/") {
         content { includeGroup("settingdust.preloading_tricks") }
@@ -51,9 +54,9 @@ data class GameVersion(
     val before: String? = null,
 )
 
-val mc20 = GameVersion("1.20.1", 17, "2023.09.03", "0.92.7", "47.4.20", "2.0+forge", "1.20.1", "1.21")
-val mc21 = GameVersion("1.21.1", 21, "2024.11.17", "0.116.10", "21.1.228", "3.0+neoforge", "1.21", "26")
-val mc26 = GameVersion("26.1.2", 25, null, "0.145.4", "26.1.2.30-beta", "3.1+neoforge", "26.1")
+val mc20 = GameVersion("1.20.1", 17, "2023.09.03", "0.92.13", "47.4.29", "2.0+forge", "1.20.1", "1.21")
+val mc21 = GameVersion("1.21.1", 21, "2024.11.17", "0.116.19", "21.1.268", "3.0+neoforge", "1.21", "26")
+val mc26 = GameVersion("26.1.2", 25, null, "0.155.5", "26.1.2.130", "3.1+neoforge", "26.1")
 
 val jei = multiversionDependencies.create("jei") {
     group = "mezz.jei"
@@ -61,9 +64,9 @@ val jei = multiversionDependencies.create("jei") {
         artifact = { loader, mc -> "jei-$mc-${loader.name}" },
         version = { _, mc ->
             when (mc) {
-                mc20.mc -> "15.20.0.112"
-                mc21.mc -> "19.22.1.316"
-                mc26.mc -> "29.5.0.26"
+                mc20.mc -> "15.75.0.244"
+                mc21.mc -> "19.76.1.484"
+                mc26.mc -> "29.54.0.123"
                 else -> null
             }
         },
@@ -109,7 +112,7 @@ fun MinecraftTarget.platform(game: GameVersion) {
     if (this is FabricTarget) {
         // Legacy API refmaps use intermediary names; 26.1 has no mappings archive.
         mixinPreapplication.set(false)
-        loaderVersion.set("0.19.2")
+        loaderVersion.set("0.20.1")
         includedClient()
         fabricApi(project, "${game.api}+${game.mc}")
         languageSupport(project, "net.fabricmc:fabric-language-kotlin:1.13.11+kotlin.2.3.21")
@@ -230,8 +233,8 @@ cloche {
         mixins.from(file("src/forge/game/main/resources/$moduleId.forge.mixins.json"))
         dependencies {
             implementation.add("org.spongepowered:mixin:0.8.7")
-            compileOnly.add("io.github.llamalad7:mixinextras-common:0.5.4")
-            implementation.add("io.github.llamalad7:mixinextras-forge:0.5.4")
+            compileOnly.add("io.github.llamalad7:mixinextras-common:0.5.5")
+            implementation.add("io.github.llamalad7:mixinextras-forge:0.5.5")
         }
     }
     val neo21 = neoforge("neoforge:game:21.1") {
