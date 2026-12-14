@@ -30,6 +30,7 @@ repositories {
             includeGroup("net.mezzdev.config")
         }
     }
+    maven("https://maven.shedaniel.me/") { content { includeModule("me.shedaniel.cloth", "basic-math") } }
     maven("https://raw.githubusercontent.com/settingdust/maven/main/repository/") {
         content { includeGroup("settingdust.preloading_tricks") }
     }
@@ -73,6 +74,29 @@ val jei = multiversionDependencies.create("jei") {
     )
 }
 
+fun viewerMod(slug: String, vararg releases: Pair<GameVersion, String>, separator: String = "+") =
+    multiversionDependencies.create(slug) {
+        group = "maven.modrinth"
+        resolve(version = { loader, mc ->
+            releases.firstOrNull { it.first.mc == mc }?.second?.let { "$it$separator${loader.name}" }
+        })
+    }
+
+val rei = viewerMod("rei", mc20 to "12.1.785", mc21 to "16.0.799", mc26 to "26.1.819")
+val architectury = viewerMod("architectury-api", mc20 to "9.2.14", mc21 to "13.0.12", mc26 to "20.2.19")
+val clothConfig = viewerMod("cloth-config", mc20 to "11.1.165", mc21 to "15.0.166", mc26 to "26.1.170")
+val emi = viewerMod("emi", mc20 to "1.1.24+${mc20.mc}", mc21 to "1.1.24+${mc21.mc}")
+val rrv = viewerMod("rrv", mc26 to "9.0.4+${mc26.mc}", separator = "-")
+
+fun GameVersion.viewers() = listOf(jei, rei, if (this == mc26) rrv else emi)
+
+val selectedViewers = providers.gradleProperty("viewer").orElse("jei").get()
+    .split(',').map { it.trim().lowercase() }.toSet().also { selection ->
+        require(selection == setOf("none") || setOf("jei", "rei", "emi", "rrv").containsAll(selection)) {
+            "Invalid -Pviewer=$selection: use jei, rei, emi, rrv (comma-separated), or none alone"
+        }
+    } - "none"
+
 // Each version number on Modrinth has separate uploads for the two loaders.
 fun devMod(slug: String, vararg releases: Pair<GameVersion, Pair<String, String>>) =
     multiversionDependencies.create(slug) {
@@ -107,18 +131,16 @@ fun SourceSet.bytecode(release: Int) {
 
 fun MinecraftTarget.platform(game: GameVersion) {
     minecraftVersion.set(game.mc)
+    // Apply mixins at runtime: legacy viewer refmaps and NeoForge package-info break preapplication.
+    mixinPreapplication.set(false)
     sourceSet.bytecode(game.java)
     game.parchment?.let { date -> mappings { official(); parchment(date) } }
     if (this is FabricTarget) {
-        // Legacy API refmaps use intermediary names; 26.1 has no mappings archive.
-        mixinPreapplication.set(false)
         loaderVersion.set("0.20.1")
         includedClient()
         fabricApi(project, "${game.api}+${game.mc}")
         languageSupport(project, "net.fabricmc:fabric-language-kotlin:1.13.11+kotlin.2.3.21")
     } else {
-        // NeoForge ships package-info inside its mixin package; let the game apply it.
-        if (this is NeoforgeTarget) mixinPreapplication.set(false)
         loaderVersion.set(game.forgeLoader)
         languageSupport(project, "dev.nyon:KotlinLangForge:2.11.2-k2.3.21-${game.klf}")
     }
@@ -137,7 +159,12 @@ fun MinecraftTarget.release(game: GameVersion) {
         }
     }
     val target = this
-    dependencies { modImplementation(target, project, jei) }
+    dependencies {
+        game.viewers().forEach { modCompileOnly(target, project, it) }
+        modCompileOnly(target, project, architectury)
+        modCompileOnly(target, project, clothConfig)
+        compileOnly.add("me.shedaniel.cloth:basic-math:0.6.1")
+    }
     if (this is ForgeLikeTarget) {
         // Only JEI mixins are Java; they use neither class extensions nor mapped MC selectors.
         tasks.named<JavaCompile>(sourceSet.compileJavaTaskName) { options.compilerArgs.add("-proc:none") }
@@ -165,6 +192,12 @@ fun FabricTarget.fabricRelease(game: GameVersion, adapter: String) {
             this.adapter.set("kotlin")
             value.set("$group.$adapter.jei.JEIMoreEnchantmentInfo")
         }
+        entrypoint("rei_client") { value.set("$group.$adapter.rei.REIMoreEnchantmentInfo") }
+        if (game == mc26) {
+            entrypoint("rrv_client") { value.set("$group.$adapter.rrv.RRVMoreEnchantmentInfo") }
+        } else {
+            entrypoint("emi") { value.set("$group.$adapter.emi.EmiMoreEnchantmentInfo") }
+        }
     }
 }
 
@@ -177,8 +210,26 @@ fun MinecraftTarget.development(game: GameVersion) {
         }
     }
     val target = this
+    val available = game.viewers().associateBy { it.name }
+    val unsupported = selectedViewers - available.keys
+    if (unsupported.isNotEmpty()) {
+        // All targets are configured together; reject only the client actually launched.
+        val clientTask = sourceSet.getTaskName("run", "client")
+        val message = "Unsupported viewer(s) $unsupported for Minecraft ${game.mc}; available: ${available.keys}"
+        if (gradle.startParameter.taskNames.any { it.substringAfterLast(':') == clientTask }) {
+            throw GradleException(message)
+        }
+        tasks.withType<JavaExec>().configureEach {
+            if (name == clientTask) doFirst { throw GradleException(message) }
+        }
+    }
     dependencies {
-        modRuntimeOnly(target, project, jei)
+        selectedViewers.mapNotNull { available[it] }.forEach { modRuntimeOnly(target, project, it) }
+        if ("rei" in selectedViewers) {
+            modRuntimeOnly(target, project, architectury)
+            modRuntimeOnly(target, project, clothConfig)
+            runtimeOnly.add("me.shedaniel.cloth:basic-math:0.6.1")
+        }
         modRuntimeOnly(target, project, descriptions)
         modRuntimeOnly(target, project, bookshelf)
         if (game != mc20) modRuntimeOnly(target, project, prickle)
@@ -240,6 +291,16 @@ cloche {
     val neo21 = neoforge("neoforge:game:21.1") {
         dependsOn(common21, neoShared)
         release(mc21)
+        // The merged jar retains the 1.21 descriptor; RRV reads this key from [[mods]].
+        metadata {
+            withToml {
+                val toml = asString()
+                val mods = "[[mods]]"
+                val start = toml.indexOf(mods)
+                check(start >= 0) { "Missing NeoForge mod entry" }
+                toml.insert(start + mods.length, "\nrrv_client = \"settingdust.more_enchantment_info.v26.rrv.RRVMoreEnchantmentInfo\"")
+            }
+        }
     }
     val neo26 = neoforge("neoforge:game:26.1") {
         dependsOn(common26, neoShared)

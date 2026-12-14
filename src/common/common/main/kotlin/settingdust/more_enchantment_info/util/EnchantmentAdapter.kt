@@ -3,6 +3,7 @@ package settingdust.more_enchantment_info.util
 import net.minecraft.client.Minecraft
 import net.minecraft.client.resources.language.I18n
 import net.minecraft.core.Holder
+import net.minecraft.world.item.ItemStack
 import net.minecraft.core.Registry
 import net.minecraft.core.registries.Registries
 import net.minecraft.network.chat.Component
@@ -73,4 +74,8 @@ interface EnchantmentAdapter {
     val Enchantment.supportedCategories: List<Identifier>
 
     fun EnchantmentInstance(enchantment: Holder<Enchantment>, level: Int): EnchantmentInstance
+
+    fun enchantments(): List<Holder<Enchantment>>
+    fun createBook(enchantment: Holder<Enchantment>, level: Int): ItemStack
+    fun applicableItems(enchantment: Enchantment): List<ItemStack>
 }

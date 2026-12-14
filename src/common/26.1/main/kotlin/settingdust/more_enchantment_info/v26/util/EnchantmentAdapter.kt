@@ -1,6 +1,9 @@
 package settingdust.more_enchantment_info.v26.util
 
 import net.minecraft.core.Holder
+import net.minecraft.world.item.ItemStack
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.world.item.enchantment.EnchantmentHelper
 import net.minecraft.core.HolderSet
 import net.minecraft.network.chat.Component
 import net.minecraft.tags.EnchantmentTags
@@ -83,4 +86,13 @@ class EnchantmentAdapter : EnchantmentAdapter {
 
     override fun EnchantmentInstance(enchantment: Holder<Enchantment>, level: Int) =
         net.minecraft.world.item.enchantment.EnchantmentInstance(enchantment, level)
+
+    override fun enchantments(): List<Holder<Enchantment>> =
+        settingdust.more_enchantment_info.util.EnchantmentAdapter.registry?.listElements()?.toList().orEmpty()
+
+    override fun createBook(enchantment: Holder<Enchantment>, level: Int): ItemStack =
+        EnchantmentHelper.createBook(EnchantmentInstance(enchantment, level))
+
+    override fun applicableItems(enchantment: Enchantment): List<ItemStack> =
+        BuiltInRegistries.ITEM.stream().map { it.defaultInstance }.filter { enchantment.canEnchant(it) }.toList()
 }
