@@ -57,7 +57,7 @@ class EnchantmentAdapter : EnchantmentAdapter {
     }
 
     init {
-        MinecraftVersion.V261.requireCurrent()
+        MinecraftVersion.V26.requireCurrent()
     }
 
     override val Enchantment.descriptionPrefix: String
