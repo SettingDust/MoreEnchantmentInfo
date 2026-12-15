@@ -9,7 +9,6 @@ import mezz.jei.api.recipe.IFocusGroup
 import mezz.jei.api.recipe.RecipeIngredientRole
 import mezz.jei.api.recipe.category.IRecipeCategory
 import mezz.jei.api.recipe.types.IRecipeType
-import net.minecraft.ChatFormatting
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.Items
 import settingdust.more_enchantment_info.MoreEnchantmentInfo
@@ -57,14 +56,14 @@ class EnchantmentRecipeCategory(private val guiHelper: IGuiHelper) : IRecipeCate
     override fun createRecipeExtras(builder: IRecipeExtrasBuilder, recipe: EnchantmentPage, focuses: IFocusGroup) {
         val layout = recipe.layout
         builder.addText(recipe.title, layout.textWidth, 10)
-            .setColor(ChatFormatting.WHITE.color!! or (0xFF shl 24))
+            .setColor(0xFFFFFFFF.toInt())
             .setPosition(layout.textX, layout.titleY)
             .setShadow(true)
         recipe.description?.let {
             builder.addText(it, layout.textWidth, layout.height - layout.descriptionY)
                 .setPosition(layout.textX, layout.descriptionY)
                 .setLineSpacing(1)
-                .setColor(ChatFormatting.DARK_GRAY.color!! or (0xFF shl 24))
+                .setColor(0xFF555555.toInt())
         }
         for (property in layout.properties) {
             builder.addDrawable(DrawableSpriteDrawable(property.icon, 8, 8, 1, 1, 1, 1), property.x, property.y)

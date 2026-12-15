@@ -13,6 +13,11 @@ Install More Enchantment Info alongside a viewer listed for your Minecraft versi
 | 1.20.1 | Fabric, Forge | JEI, REI, EMI |
 | 1.21.1 | Fabric, NeoForge | JEI, REI, EMI |
 | 26.1.2 | Fabric, NeoForge | JEI, REI, RRV |
+| 26.4 | Fabric, NeoForge | JEI, RRV |
+
+The 26.x variants share one mod per loader. Screen access changes in 26.2 and atlas creation changes in 26.4, so the two services select their implementations independently.
+
+To run a 26.4 development client, use `./gradlew runVersionFabric264Client` or `./gradlew runVersionNeoforge264Client`. JEI is the default; use `-Pviewer=rrv` for RRV. REI 26.3 is used only for compilation, not as a 26.4 runtime dependency.
 
 ## Screenshots
 

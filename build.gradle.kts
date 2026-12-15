@@ -58,6 +58,7 @@ data class GameVersion(
 val mc20 = GameVersion("1.20.1", 17, "2023.09.03", "0.92.13", "47.4.29", "2.0+forge", "1.20.1", "1.21")
 val mc21 = GameVersion("1.21.1", 21, "2024.11.17", "0.116.19", "21.1.268", "3.0+neoforge", "1.21", "26")
 val mc26 = GameVersion("26.1.2", 25, null, "0.155.5", "26.1.2.130", "3.1+neoforge", "26.1")
+val mc264 = GameVersion("26.4", 25, null, "0.169.4", "26.4.0.33-beta", "3.1+neoforge", "26.4")
 
 val jei = multiversionDependencies.create("jei") {
     group = "mezz.jei"
@@ -68,6 +69,7 @@ val jei = multiversionDependencies.create("jei") {
                 mc20.mc -> "15.75.0.244"
                 mc21.mc -> "19.76.1.484"
                 mc26.mc -> "29.54.0.123"
+                mc264.mc -> "32.4.0.8"
                 else -> null
             }
         },
@@ -82,13 +84,14 @@ fun viewerMod(slug: String, vararg releases: Pair<GameVersion, String>, separato
         })
     }
 
-val rei = viewerMod("rei", mc20 to "12.1.785", mc21 to "16.0.799", mc26 to "26.1.819")
-val architectury = viewerMod("architectury-api", mc20 to "9.2.14", mc21 to "13.0.12", mc26 to "20.2.19")
-val clothConfig = viewerMod("cloth-config", mc20 to "11.1.165", mc21 to "15.0.166", mc26 to "26.1.170")
+// REI 26.3 is a compile-only baseline until a 26.4 release is available.
+val rei = viewerMod("rei", mc20 to "12.1.785", mc21 to "16.0.799", mc26 to "26.1.819", mc264 to "26.3.825")
+val architectury = viewerMod("architectury-api", mc20 to "9.2.14", mc21 to "13.0.12", mc26 to "20.2.19", mc264 to "23.2.3")
+val clothConfig = viewerMod("cloth-config", mc20 to "11.1.165", mc21 to "15.0.166", mc26 to "26.1.170", mc264 to "26.4.173")
 val emi = viewerMod("emi", mc20 to "1.1.24+${mc20.mc}", mc21 to "1.1.24+${mc21.mc}")
-val rrv = viewerMod("rrv", mc26 to "9.0.4+${mc26.mc}", separator = "-")
+val rrv = viewerMod("rrv", mc26 to "9.0.4+${mc26.mc}", mc264 to "9.0.4+${mc264.mc}", separator = "-")
 
-fun GameVersion.viewers() = listOf(jei, rei, if (this == mc26) rrv else emi)
+fun GameVersion.viewers() = listOf(jei, rei, if (this == mc26 || this == mc264) rrv else emi)
 
 val selectedViewers = providers.gradleProperty("viewer").orElse("jei").get()
     .split(',').map { it.trim().lowercase() }.toSet().also { selection ->
@@ -210,7 +213,7 @@ fun MinecraftTarget.development(game: GameVersion) {
         }
     }
     val target = this
-    val available = game.viewers().associateBy { it.name }
+    val available = game.viewers().filterNot { game == mc264 && it == rei }.associateBy { it.name }
     val unsupported = selectedViewers - available.keys
     if (unsupported.isNotEmpty()) {
         // All targets are configured together; reject only the client actually launched.
@@ -230,9 +233,11 @@ fun MinecraftTarget.development(game: GameVersion) {
             modRuntimeOnly(target, project, clothConfig)
             runtimeOnly.add("me.shedaniel.cloth:basic-math:0.6.1")
         }
-        modRuntimeOnly(target, project, descriptions)
-        modRuntimeOnly(target, project, bookshelf)
-        if (game != mc20) modRuntimeOnly(target, project, prickle)
+        if (game != mc264) {
+            modRuntimeOnly(target, project, descriptions)
+            modRuntimeOnly(target, project, bookshelf)
+            if (game != mc20) modRuntimeOnly(target, project, prickle)
+        }
     }
     val preloading = if (this is ForgeLikeTarget) "settingdust.preloading_tricks:PreloadingTricks:3.5.13" else null
     developmentTarget(project, preloadingTricks = preloading) { runtimeFinal() }
@@ -259,6 +264,9 @@ cloche {
     val common20 = common("common:20.1") { dependsOn(shared); sourceSet.bytecode(17) }
     val common21 = common("common:21.1") { dependsOn(shared); sourceSet.bytecode(21) }
     val common26 = common("common:26.1") { dependsOn(shared); sourceSet.bytecode(25) }
+    val legacy26 = common("common:26.1-api") { dependsOn(common26); sourceSet.bytecode(25) }
+    val screen262 = common("common:26.2") { dependsOn(common26); sourceSet.bytecode(25) }
+    val modern26 = common("common:26.4") { dependsOn(screen262); sourceSet.bytecode(25) }
     val fabricShared = common("fabric:common") { dependsOn(shared); sourceSet.bytecode(17) }
     val neoShared = common("neoforge:game:common") {
         dependsOn(shared)
@@ -275,7 +283,7 @@ cloche {
         fabricRelease(mc21, "v21")
     }
     val fabric26 = fabric("fabric:26.1") {
-        dependsOn(common26, fabricShared)
+        dependsOn(legacy26, fabricShared)
         fabricRelease(mc26, "v26")
     }
     val forge20 = forge("forge:game") {
@@ -303,8 +311,26 @@ cloche {
         }
     }
     val neo26 = neoforge("neoforge:game:26.1") {
-        dependsOn(common26, neoShared)
+        dependsOn(legacy26, neoShared)
         release(mc26)
+    }
+
+    val fabric264 = fabric("fabric:26.4") {
+        dependsOn(modern26, fabricShared)
+        sourceSet.kotlin.srcDir("src/fabric/26.1/main/kotlin")
+        release(mc264)
+    }
+    val neo264 = neoforge("neoforge:game:26.4") {
+        dependsOn(modern26, neoShared)
+        sourceSet.kotlin.srcDir("src/neoforge/game/26.1/main/kotlin")
+        release(mc264)
+    }
+
+    // Merge the 26.2 screen and 26.4 atlas services into each 26.x mod, keeping a single descriptor.
+    for ((base, modern) in listOf(fabric26 to fabric264, neo26 to neo264)) {
+        tasks.named<Jar>(base.jarTaskName) {
+            from(modern.sourceSet.output) { include("**/v26/v262/**", "**/v26/v264/**") }
+        }
     }
 
     packaging(dev = true) {
@@ -314,7 +340,7 @@ cloche {
             minimumMinecraft = mc20.mc
             members(fabric26, fabric21, fabric20)
         }
-        fabric.compatibility = MinecraftRange(mc20.mc, mc26.mc)
+        fabric.compatibility = MinecraftRange(mc20.mc, mc264.mc)
         val forge = container("forgeBundle", MinecraftModLoader.forge) {
             includeTarget(forge20)
             contents { manifest.attributes["FMLModType"] = "GAMELIBRARY" }
@@ -329,7 +355,7 @@ cloche {
             embedTarget(neo21)
         }
         val neo = container("neoforgeBundle", MinecraftModLoader.neoforge) {
-            compatibility = MinecraftRange(mc21.mc, mc26.mc)
+            compatibility = MinecraftRange(mc21.mc, mc264.mc)
             includePart(merged, project.group.toString(), "${project.name}-neoforge-merged", project.version.toString())
             contents { manifest.attributes["FMLModType"] = "GAMELIBRARY" }
         }
@@ -339,9 +365,11 @@ cloche {
     fabric("version:fabric:20.1") { development(mc20) }
     fabric("version:fabric:21.1") { development(mc21) }
     fabric("version:fabric:26.1") { development(mc26) }
+    fabric("version:fabric:26.4") { development(mc264) }
     forge("version:forge:20.1") { development(mc20) }
     neoforge("version:neoforge:21.1") { development(mc21) }
     neoforge("version:neoforge:26.1") { development(mc26) }
+    neoforge("version:neoforge:26.4") { development(mc264) }
     targets.filter { it.name.startsWith("version:") }.forEach { it.dependsOn.remove(rootCommon) }
 }
 

@@ -18,6 +18,7 @@ import settingdust.more_enchantment_info.MoreEnchantmentInfo
 import settingdust.more_enchantment_info.enchantment.EnchantmentCatalog
 import settingdust.more_enchantment_info.enchantment.EnchantmentPage
 import settingdust.more_enchantment_info.util.MinecraftVersion
+import settingdust.more_enchantment_info.v26.ScreenProvider
 import settingdust.more_enchantment_info.v26.MoreEnchantmentInfoAtlasManager
 import settingdust.more_enchantment_info.v26.util.toNativeIdentifier
 import settingdust.more_enchantment_info.viewer.RecipeViewers
@@ -31,7 +32,7 @@ private const val SHARE_INSET = 16
 class RRVMoreEnchantmentInfo : ReliableRecipeViewerClientPlugin {
     override fun onIntegrationInitialize() {
         // NeoForge shares its mod metadata with older Minecraft versions.
-        if (MinecraftVersion.currentVersionName == "26.1.2") EnchantmentType.register()
+        if (MinecraftVersion.V261.isCurrent()) EnchantmentType.register()
     }
 }
 
@@ -57,7 +58,7 @@ private object EnchantmentType : ReliableClientRecipeType {
             val page = EnchantmentCatalog.page(enchantment) ?: return@register false
             val book = page.books.firstOrNull() ?: return@register false
             ItemView.openForStackIngredient(book, this)
-            val screen = Minecraft.getInstance().screen as? RecipeViewScreen
+            val screen = ScreenProvider.currentScreen(Minecraft.getInstance()) as? RecipeViewScreen
             screen?.getMenu()?.currentDisplay?.any {
                 it is EnchantmentRecipe && it.id == page.id.toNativeIdentifier()
             } == true
