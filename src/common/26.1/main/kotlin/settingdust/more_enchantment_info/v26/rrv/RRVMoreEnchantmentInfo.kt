@@ -32,7 +32,7 @@ private const val SHARE_INSET = 16
 class RRVMoreEnchantmentInfo : ReliableRecipeViewerClientPlugin {
     override fun onIntegrationInitialize() {
         // NeoForge shares its mod metadata with older Minecraft versions.
-        if (MinecraftVersion.V261.isCurrent()) EnchantmentType.register()
+        if (MinecraftVersion.V26.isCurrent()) EnchantmentType.register()
     }
 }
 

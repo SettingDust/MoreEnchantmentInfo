@@ -15,7 +15,7 @@ import settingdust.more_enchantment_info.util.EnchantmentAdapter
 
 class JEIMoreEnchantmentInfo : IModPlugin {
     init {
-        MinecraftVersion.V261.requireCurrent()
+        MinecraftVersion.V26.requireCurrent()
     }
 
     override fun getPluginUid() = MoreEnchantmentInfo.id("enchantment").toNativeIdentifier()

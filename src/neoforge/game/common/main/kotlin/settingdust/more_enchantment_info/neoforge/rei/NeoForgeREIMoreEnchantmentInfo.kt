@@ -12,7 +12,7 @@ class NeoForgeREIMoreEnchantmentInfo : REIClientPlugin {
     private val delegate: REIClientPlugin by lazy {
         val version = when (MinecraftVersion.current) {
             MinecraftVersion.V1211 -> "v21"
-            MinecraftVersion.V261 -> "v26"
+            MinecraftVersion.V26_1, MinecraftVersion.V26_2, MinecraftVersion.V26_4 -> "v26"
             else -> error("Unsupported NeoForge version: ${MinecraftVersion.current}")
         }
         Class.forName("settingdust.more_enchantment_info.$version.rei.REIMoreEnchantmentInfo")

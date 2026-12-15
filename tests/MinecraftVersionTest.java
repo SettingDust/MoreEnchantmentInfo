@@ -23,8 +23,20 @@ public final class MinecraftVersionTest {
     public static void main(String[] args) {
         check(MinecraftVersion.Companion.of("1.20.1") == MinecraftVersion.V1201, "exact family");
         check(MinecraftVersion.Companion.of("1.21.10") == MinecraftVersion.V1211, "patch");
-        check(MinecraftVersion.Companion.of("26.4.1") == MinecraftVersion.V261, "last supported minor");
+        var family = MinecraftVersion.Companion.getV26();
+        check(MinecraftVersion.Companion.of("26.1") == MinecraftVersion.V26_1, "26.1");
+        check(MinecraftVersion.Companion.of("26.1.2") == MinecraftVersion.V26_1, "26.1.2");
+        check(MinecraftVersion.Companion.of("26.2") == MinecraftVersion.V26_2, "26.2");
+        check(MinecraftVersion.Companion.of("26.3") == MinecraftVersion.V26_2, "26.3");
+        check(MinecraftVersion.Companion.of("26.3.9") == MinecraftVersion.V26_2, "26.3.9");
+        check(MinecraftVersion.Companion.of("26.4") == MinecraftVersion.V26_4, "26.4");
+        check(MinecraftVersion.Companion.of("26.4.1") == MinecraftVersion.V26_4, "26.4.1");
+        for (String version : List.of("26.1.2", "26.2", "26.3", "26.4.1")) {
+            check(family.matches(version), version);
+            check(java.util.Arrays.stream(MinecraftVersion.values()).filter(v -> v.matches(version)).count() == 1, version);
+        }
         for (String bad : List.of("1.20.10", "1.22", "26.0", "26.5", "26.10", "27", "26.2-rc1", "26..2")) {
+            check(!family.matches(bad), bad);
             rejects(IllegalArgumentException.class, () -> MinecraftVersion.Companion.of(bad));
         }
         rejects(IllegalArgumentException.class, () -> Range.Companion.between("26.2", "26.2"));

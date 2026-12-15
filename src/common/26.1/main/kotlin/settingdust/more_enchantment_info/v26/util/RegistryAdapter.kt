@@ -10,7 +10,7 @@ import kotlin.jvm.optionals.getOrNull
 
 class RegistryAdapter : RegistryAdapter {
     init {
-        MinecraftVersion.V261.requireCurrent()
+        MinecraftVersion.V26.requireCurrent()
     }
 
     override fun <T : Any> RegistryAccess.getRegistry(registryKey: ResourceKey<Registry<T>>): Registry<T> =

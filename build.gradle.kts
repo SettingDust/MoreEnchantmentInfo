@@ -2,6 +2,7 @@ import cloche.standard.*
 import earth.terrarium.cloche.api.attributes.MinecraftModLoader
 import earth.terrarium.cloche.api.metadata.CommonMetadata
 import earth.terrarium.cloche.api.target.*
+import java.lang.module.ModuleDescriptor.Version
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
@@ -178,6 +179,26 @@ fun MinecraftTarget.release(game: GameVersion) {
         val variant = if (this is ForgeTarget) "LexForge" else "NeoForge"
         tasks.named<Jar>(jarTaskName) { manifest.attributes["ForgeVariant"] = variant }
     }
+    if (this is NeoforgeTarget) {
+        // Keep Cloche’s logoFile for 1.21 and supply the square icon for 26.x.
+        val fields = buildString {
+            append("\niconFile = \"assets/$moduleId/icon.png\"")
+            // The merged mod retains the 1.21 descriptor.
+            if (game == mc21) {
+                append("\nrrv_client = \"settingdust.more_enchantment_info.v26.rrv.RRVMoreEnchantmentInfo\"")
+            }
+        }
+        tasks.named(generateModsTomlTaskName) { inputs.property("extraModFields", fields) }
+        metadata {
+            withToml {
+                val toml = asString()
+                val mods = "[[mods]]"
+                val start = toml.indexOf(mods)
+                check(start >= 0) { "Missing NeoForge mod entry" }
+                toml.insert(start + mods.length, fields)
+            }
+        }
+    }
 }
 
 fun FabricTarget.fabricRelease(game: GameVersion, adapter: String) {
@@ -264,9 +285,21 @@ cloche {
     val common20 = common("common:20.1") { dependsOn(shared); sourceSet.bytecode(17) }
     val common21 = common("common:21.1") { dependsOn(shared); sourceSet.bytecode(21) }
     val common26 = common("common:26.1") { dependsOn(shared); sourceSet.bytecode(25) }
-    val legacy26 = common("common:26.1-api") { dependsOn(common26); sourceSet.bytecode(25) }
-    val screen262 = common("common:26.2") { dependsOn(common26); sourceSet.bytecode(25) }
-    val modern26 = common("common:26.4") { dependsOn(screen262); sourceSet.bytecode(25) }
+    // Only classes are merged from later members. Keep resources and SPI declarations in common26.
+    fun apiSource26(name: String) = common("common:$name") {
+        dependsOn(common26)
+        sourceSet.bytecode(25)
+        val resources = sourceSet.resources.files
+        require(resources.isEmpty()) {
+            "API source $name must be code-only; move resources to common:26.1: $resources"
+        }
+    }
+    val atlas = variantsOf("26.1" to apiSource26("atlas-26.1"), "26.4" to apiSource26("26.4"))
+    val screen = variantsOf("26.1" to apiSource26("screen-26.1"), "26.2" to apiSource26("26.2"))
+    val minecraftApi = variantsOf("1.20.1" to common20, "1.21" to common21, "26.1" to common26)
+    val minecraftSources = minecraftApi + atlas + screen
+    fun sourcesFor(target: MinecraftTarget) = minecraftSources.forVersion(target.minecraftVersion.get())
+
     val fabricShared = common("fabric:common") { dependsOn(shared); sourceSet.bytecode(17) }
     val neoShared = common("neoforge:game:common") {
         dependsOn(shared)
@@ -275,19 +308,19 @@ cloche {
     }
 
     val fabric20 = fabric("fabric:20.1") {
-        dependsOn(common20, fabricShared)
+        dependsOn(fabricShared, *minecraftSources.forVersion(mc20.mc).toTypedArray())
         fabricRelease(mc20, "v20")
     }
     val fabric21 = fabric("fabric:21.1") {
-        dependsOn(common21, fabricShared)
+        dependsOn(fabricShared, *minecraftSources.forVersion(mc21.mc).toTypedArray())
         fabricRelease(mc21, "v21")
     }
     val fabric26 = fabric("fabric:26.1") {
-        dependsOn(legacy26, fabricShared)
+        dependsOn(fabricShared, *minecraftSources.forVersion(mc26.mc).toTypedArray())
         fabricRelease(mc26, "v26")
     }
     val forge20 = forge("forge:game") {
-        dependsOn(common20)
+        dependsOn(*minecraftSources.forVersion(mc20.mc).toTypedArray())
         release(mc20)
         mixins.from(file("src/forge/game/main/resources/$moduleId.forge.mixins.json"))
         dependencies {
@@ -297,41 +330,46 @@ cloche {
         }
     }
     val neo21 = neoforge("neoforge:game:21.1") {
-        dependsOn(common21, neoShared)
+        dependsOn(neoShared, *minecraftSources.forVersion(mc21.mc).toTypedArray())
         release(mc21)
-        // The merged jar retains the 1.21 descriptor; RRV reads this key from [[mods]].
-        metadata {
-            withToml {
-                val toml = asString()
-                val mods = "[[mods]]"
-                val start = toml.indexOf(mods)
-                check(start >= 0) { "Missing NeoForge mod entry" }
-                toml.insert(start + mods.length, "\nrrv_client = \"settingdust.more_enchantment_info.v26.rrv.RRVMoreEnchantmentInfo\"")
-            }
-        }
     }
     val neo26 = neoforge("neoforge:game:26.1") {
-        dependsOn(legacy26, neoShared)
+        dependsOn(neoShared, *minecraftSources.forVersion(mc26.mc).toTypedArray())
         release(mc26)
     }
 
     val fabric264 = fabric("fabric:26.4") {
-        dependsOn(modern26, fabricShared)
+        dependsOn(fabricShared, *minecraftSources.forVersion(mc264.mc).toTypedArray())
         sourceSet.kotlin.srcDir("src/fabric/26.1/main/kotlin")
         release(mc264)
     }
     val neo264 = neoforge("neoforge:game:26.4") {
-        dependsOn(modern26, neoShared)
+        dependsOn(neoShared, *minecraftSources.forVersion(mc264.mc).toTypedArray())
         sourceSet.kotlin.srcDir("src/neoforge/game/26.1/main/kotlin")
         release(mc264)
     }
 
-    // Merge the 26.2 screen and 26.4 atlas services into each 26.x mod, keeping a single descriptor.
-    for ((base, modern) in listOf(fabric26 to fabric264, neo26 to neo264)) {
-        tasks.named<Jar>(base.jarTaskName) {
-            from(modern.sourceSet.output) { include("**/v26/v262/**", "**/v26/v264/**") }
+    // Keep the first member’s metadata and services. Each loader owns its own set of supplied classes.
+    fun merge26(loaderShared: SourceSet, base: MinecraftTarget, vararg additions: MinecraftTarget) {
+        val versions = (listOf(base) + additions).map { Version.parse(it.minecraftVersion.get()) }
+        require(versions.zipWithNext().all { (previous, next) -> previous < next }) {
+            "Expected strictly increasing Minecraft versions for ${base.name}: $versions"
+        }
+        val supplied = sourcesFor(base).toMutableSet()
+        for (member in additions) {
+            val selected = sourcesFor(member)
+            val repeated = selected.filter { it in supplied }.map { it.sourceSet }
+            tasks.named<Jar>(base.jarTaskName) {
+                from(member.sourceSet.output) {
+                    include("**/*.class")
+                    excludeClassesFrom(shared.sourceSet, loaderShared, base.sourceSet, *repeated.toTypedArray())
+                }
+            }
+            supplied.addAll(selected)
         }
     }
+    merge26(fabricShared.sourceSet, fabric26, fabric264)
+    merge26(neoShared.sourceSet, neo26, neo264)
 
     packaging(dev = true) {
         val fabric = fabricContainer("fabricBundle") {
@@ -349,7 +387,8 @@ cloche {
         val merged = container("neoforgeMerged", MinecraftModLoader.neoforge) {
             // Keep shared classes at Java 21; only the 26.x adapters require Java 25.
             embedTarget(neo26) {
-                include("**/v26/**", "META-INF/services/**", "META-INF/*.kotlin_module",
+                excludeClassesFrom(shared.sourceSet, neoShared.sourceSet)
+                include("**/*.class", "assets/$moduleId/textures/gui/v26/**", "META-INF/services/**", "META-INF/*.kotlin_module",
                     "META-INF/accesstransformer.cfg", "$moduleId.26_1.mixins.json")
             }
             embedTarget(neo21)
@@ -372,6 +411,23 @@ cloche {
     neoforge("version:neoforge:26.4") { development(mc264) }
     targets.filter { it.name.startsWith("version:") }.forEach { it.dependsOn.remove(rootCommon) }
 }
+
+// Cloche omits source sets ending in Test from the published sources.
+val versionChecks = sourceSets.create("versionTest") {
+    java.srcDir("tests")
+}
+dependencies {
+    add(versionChecks.implementationConfigurationName, sourceSets["fabric201"].output)
+    add(versionChecks.implementationConfigurationName, kotlin("stdlib"))
+}
+
+val minecraftVersionTest by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "Check Minecraft version ranges and provider selection."
+    classpath = versionChecks.runtimeClasspath
+    mainClass.set("MinecraftVersionTest")
+}
+tasks.check { dependsOn(minecraftVersionTest) }
 
 tasks.withType<JavaExec>().configureEach {
     if (name.startsWith("runVersion")) doFirst { workingDir.mkdirs() }

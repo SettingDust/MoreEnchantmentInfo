@@ -5,6 +5,6 @@ import settingdust.more_enchantment_info.util.MinecraftVersion
 
 class MinecraftAdapter : MinecraftAdapter {
 	init {
-		MinecraftVersion.V261.requireCurrent()
+		MinecraftVersion.V26.requireCurrent()
 	}
 }

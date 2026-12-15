@@ -9,7 +9,7 @@ import settingdust.more_enchantment_info.v26.MoreEnchantmentInfoAtlasManager
 
 class NeoForgeAdapter : NeoForgeAdapter {
     init {
-        MinecraftVersion.V261.requireCurrent()
+        MinecraftVersion.V26.requireCurrent()
     }
 
     override val dist: Dist = FMLLoader.getCurrent().dist

@@ -12,12 +12,13 @@ private fun parseRelease(name: String): Version {
 enum class MinecraftVersion(val range: Range) {
     V1201(Range.exact("1.20.1")),
     V1211(Range.between("1.21", "1.22")),
-    V261(Range.between("26.1", "26.5"));
+    V26_1(Range.between("26.1", "26.2")),
+    V26_2(Range.between("26.2", "26.4")),
+    V26_4(Range.between("26.4", "26.5"));
 
     val versionPrefix: String get() = range.start.toString()
 
-    fun matches(versionName: String): Boolean =
-        releaseName.matches(versionName) && Version.parse(versionName) in range
+    fun matches(versionName: String): Boolean = range.matches(versionName)
 
     fun isCurrent(): Boolean = current == this
 
@@ -30,6 +31,14 @@ enum class MinecraftVersion(val range: Range) {
     class Range private constructor(val start: Version, private val endExclusive: Version?, private val exact: Boolean) {
         init {
             require(endExclusive == null || start < endExclusive) { "Empty Minecraft range: $this" }
+        }
+
+        fun matches(name: String) = releaseName.matches(name) && Version.parse(name) in this
+
+        fun isCurrent() = matches(currentVersionName)
+
+        fun requireCurrent() {
+            check(isCurrent()) { "Expected Minecraft $this, got $currentVersionName" }
         }
 
         operator fun contains(version: Version): Boolean =
@@ -49,6 +58,8 @@ enum class MinecraftVersion(val range: Range) {
     }
 
     companion object {
+        val V26 = Range.between("26.1", "26.5")
+
         val currentVersionName: String by lazy {
             MinecraftVersionNameProvider.currentVersionName()
         }
