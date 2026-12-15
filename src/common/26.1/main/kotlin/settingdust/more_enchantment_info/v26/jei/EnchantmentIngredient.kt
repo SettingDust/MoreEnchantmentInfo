@@ -8,6 +8,9 @@ import mezz.jei.api.ingredients.subtypes.UidContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.core.Holder
+import net.minecraft.network.chat.Component
+import net.minecraft.world.entity.player.Player
+import net.minecraft.world.item.Item
 import net.minecraft.resources.Identifier
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.TooltipFlag
@@ -49,11 +52,23 @@ object EnchantmentIngredientHelper : IIngredientHelper<Holder<Enchantment>> {
         EnchantmentHelper.createBook(EnchantmentInstance(ingredient, ingredient.value().maxLevel))
 }
 
-object EnchantmentIngredientRenderer : IIngredientRenderer<Holder<Enchantment>> {
+// Keep the erased two-argument bridge required by JEI 29 alongside JEI 32’s tooltip API.
+private interface LegacyTooltip<T> {
+    fun getTooltip(ingredient: T, tooltipFlag: TooltipFlag): List<Component>
+}
+
+object EnchantmentIngredientRenderer : IIngredientRenderer<Holder<Enchantment>>, LegacyTooltip<Holder<Enchantment>> {
     override fun render(guiGraphics: GuiGraphicsExtractor, ingredient: Holder<Enchantment>) {
         guiGraphics.item(EnchantmentIngredientHelper.getCheatItemStack(ingredient), 0, 0)
     }
 
     override fun getTooltip(ingredient: Holder<Enchantment>, tooltipFlag: TooltipFlag) =
         Screen.getTooltipFromItem(Minecraft.getInstance(), EnchantmentIngredientHelper.getCheatItemStack(ingredient))
+
+    override fun getTooltip(
+        ingredient: Holder<Enchantment>,
+        context: Item.TooltipContext,
+        player: Player?,
+        tooltipFlag: TooltipFlag
+    ) = getTooltip(ingredient, tooltipFlag)
 }

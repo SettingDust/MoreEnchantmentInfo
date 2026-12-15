@@ -27,8 +27,7 @@ object MoreEnchantmentInfoAtlasManager : PreparableReloadListener, AutoCloseable
 
     init {
         val atlasTextureId = MoreEnchantmentInfo.TEXTURE_ATLAS_LOCATION.toNativeIdentifier()
-        val atlas = TextureAtlas(atlasTextureId)
-        textureManager.register(atlasTextureId, atlas)
+        val atlas = AtlasFactory.create(textureManager, atlasTextureId)
         atlasEntry = AtlasEntry(atlas, config)
     }
 
