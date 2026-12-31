@@ -7,13 +7,9 @@ import settingdust.more_enchantment_info.util.MinecraftVersion
 import settingdust.more_enchantment_info.util.ServiceLoaderUtil
 
 interface AtlasFactory {
-    companion object : AtlasFactory by MinecraftVersion.select(
-        MinecraftVersion.currentVersionName,
-        ServiceLoaderUtil.load<AtlasFactory>(),
-        AtlasFactory::range,
-    )
+    companion object : AtlasFactory by ServiceLoaderUtil.load<AtlasFactory>().single({ it.version.isCurrent() })
 
-    val range: MinecraftVersion.Range
+    val version: MinecraftVersion
 
     fun create(manager: TextureManager, id: Identifier): TextureAtlas
 }

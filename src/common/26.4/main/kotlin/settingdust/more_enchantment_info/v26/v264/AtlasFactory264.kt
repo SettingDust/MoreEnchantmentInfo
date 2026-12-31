@@ -7,7 +7,7 @@ import settingdust.more_enchantment_info.util.MinecraftVersion
 import settingdust.more_enchantment_info.v26.AtlasFactory
 
 class AtlasFactory264 : AtlasFactory {
-    override val range = MinecraftVersion.Range.between("26.4", "26.5")
+    override val version = MinecraftVersion.V26_4
 
     override fun create(manager: TextureManager, id: Identifier) =
         TextureAtlas(manager, id)

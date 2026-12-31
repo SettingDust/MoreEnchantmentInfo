@@ -9,7 +9,6 @@ import me.shedaniel.rei.api.client.plugins.REIClientPlugin
 import me.shedaniel.rei.api.client.registry.category.CategoryRegistry
 import me.shedaniel.rei.api.client.registry.display.DisplayCategory
 import me.shedaniel.rei.api.client.registry.display.DisplayRegistry
-import me.shedaniel.rei.api.client.view.ViewSearchBuilder
 import me.shedaniel.rei.api.common.category.CategoryIdentifier
 import me.shedaniel.rei.api.common.display.Display
 import me.shedaniel.rei.api.common.display.DisplaySerializer
@@ -22,7 +21,6 @@ import settingdust.more_enchantment_info.MoreEnchantmentInfo
 import settingdust.more_enchantment_info.enchantment.EnchantmentCatalog
 import settingdust.more_enchantment_info.enchantment.EnchantmentPage
 import settingdust.more_enchantment_info.v26.util.toNativeIdentifier
-import settingdust.more_enchantment_info.viewer.RecipeViewers
 import settingdust.more_enchantment_info.viewer.layout.EnchantmentLayout
 import java.util.Optional
 
@@ -32,18 +30,7 @@ class REIMoreEnchantmentInfo : REIClientPlugin {
     }
 
     override fun registerDisplays(registry: DisplayRegistry) {
-        RecipeViewers.unregister("rei")
-        val pages = EnchantmentCatalog.pages("rei")
-        if (pages.isEmpty()) return
-        for (page in pages) registry.add(EnchantmentDisplay(page))
-
-        RecipeViewers.register("rei") { enchantment ->
-            val book = EnchantmentCatalog.page(enchantment)?.books?.firstOrNull() ?: return@register false
-            ViewSearchBuilder.builder()
-                .filterCategory(EnchantmentCategory.categoryIdentifier)
-                .addUsagesFor(EntryStacks.of(book))
-                .open()
-        }
+        for (page in EnchantmentCatalog.pages()) registry.add(EnchantmentDisplay(page))
     }
 }
 

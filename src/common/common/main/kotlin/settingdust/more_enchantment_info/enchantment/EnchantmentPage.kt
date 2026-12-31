@@ -15,7 +15,7 @@ import settingdust.more_enchantment_info.util.EnchantmentAdapter.Companion.isTra
 import settingdust.more_enchantment_info.util.EnchantmentAdapter.Companion.isTreasure
 import settingdust.more_enchantment_info.util.EnchantmentAdapter.Companion.name
 import settingdust.more_enchantment_info.util.EnchantmentAdapter.Companion.raritySprite
-import settingdust.more_enchantment_info.util.EnchantmentAdapter.Companion.supportedCategories
+import settingdust.more_enchantment_info.util.EnchantmentAdapter.Companion.categoryIcon
 import settingdust.more_enchantment_info.util.Identifier
 import settingdust.more_enchantment_info.viewer.layout.EnchantmentLayout
 
@@ -25,13 +25,14 @@ class EnchantmentPage internal constructor(
     private val entries: List<Holder<Enchantment>>,
 ) {
     private val value = enchantment.value()
-    val title: Component
-        get() = value.name.copy().append(" ").append(
-            Component.literal("${value.minLevel}~${value.maxLevel}").withStyle(ChatFormatting.BLUE)
-        )
+    val title: Component by lazy {
+        val levels = if (value.minLevel == value.maxLevel) value.minLevel.toString()
+            else "${value.minLevel}–${value.maxLevel}"
+        value.name.copy().append(" ").append(Component.literal(levels).withStyle(ChatFormatting.BLUE))
+    }
 
     // Description providers may change when a language or resource pack is reloaded.
-    val description: Component? get() = value.description(value.maxLevel)
+    val description: Component? get() = value.description(id, value.maxLevel)
 
     val books by lazy {
         (value.minLevel..value.maxLevel).map { EnchantmentAdapter.createBook(enchantment, it) }
@@ -40,8 +41,8 @@ class EnchantmentPage internal constructor(
     val conflicts by lazy { entries.filter { it != enchantment && !it.isCompatibleWith(enchantment) } }
     val conflictBooks by lazy { conflicts.map { EnchantmentAdapter.createBook(it, it.value().maxLevel) } }
 
-    val layout by lazy {
-        EnchantmentLayout(buildList {
+    val properties by lazy {
+        buildList<Pair<Identifier, Component>> {
             fun property(icon: Identifier, name: String, detail: String? = null) {
                 val key = "gui.more_enchantment_info.$name"
                 val tooltip = if (detail == null) Component.translatable(key)
@@ -49,16 +50,18 @@ class EnchantmentPage internal constructor(
                 add(icon to tooltip)
             }
 
-            for (icon in value.supportedCategories) {
+            value.categoryIcon?.let { icon ->
                 property(icon, "category", icon.path.removePrefix("category_"))
             }
             val rarity = value.raritySprite
             property(rarity, "rarity", rarity.path.removePrefix("rarity_"))
-            if (value.isLootable) property(Sprites.DISCOVERABLE, "discoverable")
-            if (value.isInTable) property(Sprites.ENCHANTABLE, "enchantable")
-            if (value.isTradeable) property(Sprites.TRADEABLE, "tradeable")
-            if (value.isTreasure) property(Sprites.TREASURE, "treasure")
-            if (value.isCurse) property(Sprites.CURSE, "curse")
-        })
+            if (enchantment.isLootable) property(Sprites.DISCOVERABLE, "discoverable")
+            if (enchantment.isInTable) property(Sprites.ENCHANTABLE, "enchantable")
+            if (enchantment.isTradeable) property(Sprites.TRADEABLE, "tradeable")
+            if (enchantment.isTreasure) property(Sprites.TREASURE, "treasure")
+            if (enchantment.isCurse) property(Sprites.CURSE, "curse")
+        }
     }
+
+    val layout by lazy { EnchantmentLayout(properties) }
 }

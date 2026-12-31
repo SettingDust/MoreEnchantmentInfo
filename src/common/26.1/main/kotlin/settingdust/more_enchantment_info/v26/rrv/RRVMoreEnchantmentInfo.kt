@@ -8,9 +8,7 @@ import cc.cassian.rrv.api.recipe.ReliableClientRecipe
 import cc.cassian.rrv.api.recipe.ReliableClientRecipeType
 import cc.cassian.rrv.api.recipe.SlotPlacementDefinition
 import cc.cassian.rrv.common.recipe.inventory.RecipeViewMenu
-import cc.cassian.rrv.common.recipe.inventory.RecipeViewScreen
 import cc.cassian.rrv.common.recipe.inventory.SlotContent
-import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.world.item.Items
@@ -18,10 +16,8 @@ import settingdust.more_enchantment_info.MoreEnchantmentInfo
 import settingdust.more_enchantment_info.enchantment.EnchantmentCatalog
 import settingdust.more_enchantment_info.enchantment.EnchantmentPage
 import settingdust.more_enchantment_info.util.MinecraftVersion
-import settingdust.more_enchantment_info.v26.ScreenProvider
 import settingdust.more_enchantment_info.v26.MoreEnchantmentInfoAtlasManager
 import settingdust.more_enchantment_info.v26.util.toNativeIdentifier
-import settingdust.more_enchantment_info.viewer.RecipeViewers
 import settingdust.more_enchantment_info.viewer.layout.EnchantmentLayout
 
 // Match RRV’s villager card and keep the share button inside the header.
@@ -32,7 +28,7 @@ private const val SHARE_INSET = 16
 class RRVMoreEnchantmentInfo : ReliableRecipeViewerClientPlugin {
     override fun onIntegrationInitialize() {
         // NeoForge shares its mod metadata with older Minecraft versions.
-        if (MinecraftVersion.V26.isCurrent()) EnchantmentType.register()
+        if (MinecraftVersion.is26()) EnchantmentType.register()
     }
 }
 
@@ -52,23 +48,14 @@ private object EnchantmentType : ReliableClientRecipeType {
 
     fun register() {
         ItemView.addClientRecipeProvider { recipes ->
-            EnchantmentCatalog.pages("rrv").mapTo(recipes, ::EnchantmentRecipe)
-        }
-        RecipeViewers.register("rrv") { enchantment ->
-            val page = EnchantmentCatalog.page(enchantment) ?: return@register false
-            val book = page.books.firstOrNull() ?: return@register false
-            ItemView.openForStackIngredient(book, this)
-            val screen = ScreenProvider.currentScreen(Minecraft.getInstance()) as? RecipeViewScreen
-            screen?.getMenu()?.currentDisplay?.any {
-                it is EnchantmentRecipe && it.id == page.id.toNativeIdentifier()
-            } == true
+            EnchantmentCatalog.pages().mapTo(recipes, ::EnchantmentRecipe)
         }
     }
 }
 
 private class EnchantmentRecipe(private val page: EnchantmentPage) : ReliableClientRecipe {
     private val layout = EnchantmentLayout(
-        page.layout.properties.map { it.icon to it.tooltip }, FRAME_WIDTH - 2 * PADDING
+        page.properties, FRAME_WIDTH - 2 * PADDING
     )
     private val books = SlotContent.of(page.books)
     private val applicable = page.applicableItems.takeIf { it.isNotEmpty() }?.let { SlotContent.of(it) }
@@ -130,7 +117,7 @@ private class EnchantmentRecipe(private val page: EnchantmentPage) : ReliableCli
             ) context.setTooltip(description)
         }
 
-        val atlas = MoreEnchantmentInfoAtlasManager.getAtlas()
+        val atlas = MoreEnchantmentInfoAtlasManager.atlas
         val texture = MoreEnchantmentInfo.TEXTURE_ATLAS_LOCATION.toNativeIdentifier()
         for (property in layout.properties) {
             val sprite = atlas.getSprite(property.icon.toNativeIdentifier())

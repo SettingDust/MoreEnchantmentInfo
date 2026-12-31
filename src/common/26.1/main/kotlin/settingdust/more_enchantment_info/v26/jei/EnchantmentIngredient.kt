@@ -15,8 +15,7 @@ import net.minecraft.resources.Identifier
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.enchantment.Enchantment
-import net.minecraft.world.item.enchantment.EnchantmentHelper
-import net.minecraft.world.item.enchantment.EnchantmentInstance
+import settingdust.more_enchantment_info.util.EnchantmentAdapter
 import settingdust.more_enchantment_info.util.EnchantmentAdapter.Companion.key
 import settingdust.more_enchantment_info.util.EnchantmentAdapter.Companion.name
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -46,10 +45,10 @@ object EnchantmentIngredientHelper : IIngredientHelper<Holder<Enchantment>> {
     override fun getErrorInfo(ingredient: Holder<Enchantment>?) = ingredient?.value()?.key.toString()
 
     override fun getTagStream(ingredient: Holder<Enchantment>): Stream<Identifier> =
-        ingredient.tags().map { it.location() } ?: Stream.empty()
+        ingredient.tags().map { it.location() }
 
     override fun getCheatItemStack(ingredient: Holder<Enchantment>): ItemStack =
-        EnchantmentHelper.createBook(EnchantmentInstance(ingredient, ingredient.value().maxLevel))
+        EnchantmentAdapter.createBook(ingredient, ingredient.value().maxLevel)
 }
 
 // Keep the erased two-argument bridge required by JEI 29 alongside JEI 32’s tooltip API.

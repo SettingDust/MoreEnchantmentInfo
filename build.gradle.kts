@@ -53,13 +53,13 @@ data class GameVersion(
     val forgeLoader: String,
     val klf: String,
     val minimum: String,
-    val before: String? = null,
+    val before: String,
 )
 
-val mc20 = GameVersion("1.20.1", 17, "2023.09.03", "0.92.13", "47.4.29", "2.0+forge", "1.20.1", "1.21")
-val mc21 = GameVersion("1.21.1", 21, "2024.11.17", "0.116.19", "21.1.268", "3.0+neoforge", "1.21", "26")
-val mc26 = GameVersion("26.1.2", 25, null, "0.155.5", "26.1.2.130", "3.1+neoforge", "26.1")
-val mc264 = GameVersion("26.4", 25, null, "0.169.4", "26.4.0.33-beta", "3.1+neoforge", "26.4")
+val mc20 = GameVersion("1.20.1", 17, "2023.09.03", "0.92.13", "47.4.29", "2.0+forge", "1.20.1", "1.20.2")
+val mc21 = GameVersion("1.21.1", 21, "2024.11.17", "0.116.19", "21.1.268", "3.0+neoforge", "1.21", "1.22")
+val mc26 = GameVersion("26.1.2", 25, null, "0.155.5", "26.1.2.130", "3.1+neoforge", "26.1", "26.5")
+val mc264 = GameVersion("26.4", 25, null, "0.169.4", "26.4.0.33-beta", "3.1+neoforge", "26.4", "26.5")
 
 val jei = multiversionDependencies.create("jei") {
     group = "mezz.jei"
@@ -159,7 +159,7 @@ fun MinecraftTarget.release(game: GameVersion) {
         modId.set("minecraft")
         version {
             start.set(game.minimum)
-            if (this@release !is NeoforgeTarget) game.before?.let { end.set(it) }
+            end.set(if (this@release is NeoforgeTarget) mc26.before else game.before)
         }
     }
     val target = this
@@ -204,10 +204,6 @@ fun MinecraftTarget.release(game: GameVersion) {
 fun FabricTarget.fabricRelease(game: GameVersion, adapter: String) {
     release(game)
     metadata {
-        entrypoint("main") {
-            this.adapter.set("kotlin")
-            value.set("$group.fabric.MoreEnchantmentInfoFabric::init")
-        }
         entrypoint("client") {
             this.adapter.set("kotlin")
             value.set("$group.fabric.MoreEnchantmentInfoFabric::clientInit")
@@ -295,9 +291,8 @@ cloche {
         }
     }
     val atlas = variantsOf("26.1" to apiSource26("atlas-26.1"), "26.4" to apiSource26("26.4"))
-    val screen = variantsOf("26.1" to apiSource26("screen-26.1"), "26.2" to apiSource26("26.2"))
     val minecraftApi = variantsOf("1.20.1" to common20, "1.21" to common21, "26.1" to common26)
-    val minecraftSources = minecraftApi + atlas + screen
+    val minecraftSources = minecraftApi + atlas
     fun sourcesFor(target: MinecraftTarget) = minecraftSources.forVersion(target.minecraftVersion.get())
 
     val fabricShared = common("fabric:common") { dependsOn(shared); sourceSet.bytecode(17) }

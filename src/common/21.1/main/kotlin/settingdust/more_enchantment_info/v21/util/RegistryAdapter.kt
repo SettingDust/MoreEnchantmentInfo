@@ -5,7 +5,6 @@ import net.minecraft.core.RegistryAccess
 import net.minecraft.resources.ResourceKey
 import settingdust.more_enchantment_info.util.MinecraftVersion
 import settingdust.more_enchantment_info.util.RegistryAdapter
-import kotlin.jvm.optionals.getOrNull
 
 class RegistryAdapter : RegistryAdapter {
     init {
@@ -16,6 +15,4 @@ class RegistryAdapter : RegistryAdapter {
         registryOrThrow(registryKey)
 
     override fun <T : Any> Registry<T>.getIdentifier(value: T) = getKey(value)?.toCommonIdentifier()
-
-    override fun <T : Any> Registry<T>.getHolderOrNull(resourceKey: ResourceKey<T>) = getHolder(resourceKey).getOrNull()
 }

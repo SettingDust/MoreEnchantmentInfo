@@ -34,7 +34,7 @@ class DrawableSpriteDrawable(
         maskLeft: Int,
         maskRight: Int,
     ) {
-        val atlasSprite = MoreEnchantmentInfoAtlasManager.getAtlas().getSprite(sprite.location.toNativeIdentifier()) ?: return
+        val atlasSprite = MoreEnchantmentInfoAtlasManager.atlas.getSprite(sprite.location.toNativeIdentifier())
         val data = sprite.computeRenderData(
             xOffset, yOffset, maskTop, maskBottom, maskLeft, maskRight,
             atlasSprite.u0, atlasSprite.u1, atlasSprite.v0, atlasSprite.v1,

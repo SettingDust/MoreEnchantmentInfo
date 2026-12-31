@@ -11,11 +11,10 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.core.Holder
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
-import net.minecraft.world.item.EnchantedBookItem
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.enchantment.Enchantment
-import settingdust.more_enchantment_info.util.EnchantmentAdapter.Companion.EnchantmentInstance
+import settingdust.more_enchantment_info.util.EnchantmentAdapter
 import settingdust.more_enchantment_info.util.EnchantmentAdapter.Companion.key
 import settingdust.more_enchantment_info.util.EnchantmentAdapter.Companion.name
 import settingdust.more_enchantment_info.v20.util.toNativeIdentifier
@@ -45,11 +44,10 @@ object EnchantmentIngredientHelper : IIngredientHelper<Holder<Enchantment>> {
     override fun getErrorInfo(ingredient: Holder<Enchantment>?) = ingredient?.value()?.key.toString()
 
     override fun getTagStream(ingredient: Holder<Enchantment>): Stream<ResourceLocation> =
-        ingredient.tags().map { it.location() } ?: Stream.empty()
+        ingredient.tags().map { it.location() }
 
-    override fun getCheatItemStack(ingredient: Holder<Enchantment>): ItemStack {
-        return EnchantedBookItem.createForEnchantment(EnchantmentInstance(ingredient, 1))
-    }
+    override fun getCheatItemStack(ingredient: Holder<Enchantment>): ItemStack =
+        EnchantmentAdapter.createBook(ingredient, ingredient.value().maxLevel)
 }
 
 object EnchantmentIngredientRenderer : IIngredientRenderer<Holder<Enchantment>> {

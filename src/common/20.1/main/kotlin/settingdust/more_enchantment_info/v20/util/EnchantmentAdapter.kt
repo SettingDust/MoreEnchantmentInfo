@@ -52,38 +52,32 @@ class EnchantmentAdapter : EnchantmentAdapter {
         MinecraftVersion.V1201.requireCurrent()
     }
 
-    override val Enchantment.descriptionPrefix: String
-        get() = descriptionId
+    override fun Enchantment.descriptionPrefix(id: Identifier): String = descriptionId
     override val Enchantment.name: Component
         get() = Component.translatable(descriptionId)
 
     override fun Holder<Enchantment>.isCompatibleWith(other: Holder<Enchantment>) = value().isCompatibleWith(other.value())
 
-    override val Enchantment.isLootable: Boolean
-        get() = isDiscoverable
-    override val Enchantment.isTreasure: Boolean
-        get() = isTreasureOnly
-    override val Enchantment.isInTable: Boolean
-        get() = isDiscoverable && !isTreasure
-    override val Enchantment.isCurse: Boolean
-        get() = isCurse
-    override val Enchantment.isTradeable: Boolean
-        get() = isTradeable
+    override val Holder<Enchantment>.isLootable: Boolean
+        get() = value().isDiscoverable
+    override val Holder<Enchantment>.isTreasure: Boolean
+        get() = value().isTreasureOnly
+    override val Holder<Enchantment>.isInTable: Boolean
+        get() = value().isDiscoverable && !isTreasure
+    override val Holder<Enchantment>.isCurse: Boolean
+        get() = value().isCurse
+    override val Holder<Enchantment>.isTradeable: Boolean
+        get() = value().isTradeable
     override val Enchantment.weight: Int
         get() = rarity.weight
-        override val Enchantment.supportedCategories: List<Identifier>
-        get() = buildList {
-            CATEGORY_TO_TEXTURE[category]?.let { add(it) }
-        }
-
-    override fun EnchantmentInstance(enchantment: Holder<Enchantment>, level: Int) =
-        EnchantmentInstance(enchantment.value(), level)
+    override val Enchantment.categoryIcon: Identifier?
+        get() = CATEGORY_TO_TEXTURE[category]
 
     override fun enchantments(): List<Holder<Enchantment>> =
         settingdust.more_enchantment_info.util.EnchantmentAdapter.registry?.holders()?.toList().orEmpty()
 
     override fun createBook(enchantment: Holder<Enchantment>, level: Int): ItemStack =
-        EnchantedBookItem.createForEnchantment(EnchantmentInstance(enchantment, level))
+        EnchantedBookItem.createForEnchantment(EnchantmentInstance(enchantment.value(), level))
 
     override fun applicableItems(enchantment: Enchantment): List<ItemStack> =
         BuiltInRegistries.ITEM.stream().map { it.defaultInstance }.filter { enchantment.canEnchant(it) }.toList()

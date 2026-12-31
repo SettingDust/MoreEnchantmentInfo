@@ -14,7 +14,7 @@ import settingdust.more_enchantment_info.v21.util.toNativeIdentifier
 import java.util.concurrent.Executor
 
 class MoreEnchantmentInfoFabricV21 : Entrypoint {
-    override fun clientInit() {
+    override fun registerReloadListener() {
         ResourceManagerHelper.get(PackType.CLIENT_RESOURCES)
             .registerReloadListener(object : IdentifiableResourceReloadListener {
                 private val SPRITE_ID = MoreEnchantmentInfo.id("sprite_uploader")

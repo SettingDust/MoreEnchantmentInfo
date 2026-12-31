@@ -18,10 +18,11 @@ import net.minecraft.world.item.Items
 import settingdust.more_enchantment_info.MoreEnchantmentInfo
 import settingdust.more_enchantment_info.enchantment.EnchantmentCatalog
 import settingdust.more_enchantment_info.enchantment.EnchantmentPage
+import settingdust.more_enchantment_info.util.EnchantmentAdapter.Companion.key
+import settingdust.more_enchantment_info.util.Identifier
 import settingdust.more_enchantment_info.util.MinecraftVersion
 import settingdust.more_enchantment_info.v20.MoreEnchantmentInfoSpriteUploader
 import settingdust.more_enchantment_info.v20.util.toNativeIdentifier
-import settingdust.more_enchantment_info.viewer.RecipeViewers
 
 @EmiEntrypoint
 class EmiMoreEnchantmentInfo : EmiPlugin {
@@ -38,27 +39,19 @@ private object EnchantmentCategory : EmiRecipeCategory(
 
     fun register(registry: EmiRegistry) {
         registry.addCategory(this)
-        for (page in EnchantmentCatalog.pages("emi")) registry.addRecipe(EnchantmentRecipe(page))
-
-        // Resolve against the current EMI reload rather than retaining pages from a previous world.
-        RecipeViewers.register("emi") open@{ enchantment ->
-            val page = EnchantmentCatalog.page(enchantment) ?: return@open false
-            val recipe = EmiApi.getRecipeManager().getRecipe(page.recipeId()) ?: return@open false
-            EmiApi.displayRecipe(recipe)
-            true
-        }
+        for (page in EnchantmentCatalog.pages()) registry.addRecipe(EnchantmentRecipe(page))
     }
 }
 
-private fun EnchantmentPage.recipeId() =
-    MoreEnchantmentInfo.id("/enchantment/${id.namespace}/${id.path}").toNativeIdentifier()
+private fun Identifier.recipeId() =
+    MoreEnchantmentInfo.id("/enchantment/${namespace}/${path}").toNativeIdentifier()
 
 private class EnchantmentRecipe(private val page: EnchantmentPage) : EmiRecipe {
     private val books = EmiIngredient.of(page.books.map { EmiStack.of(it) })
     private val applicable = page.applicableItems.map { EmiStack.of(it) }
 
     override fun getCategory(): EmiRecipeCategory = EnchantmentCategory
-    override fun getId() = page.recipeId()
+    override fun getId() = page.id.recipeId()
     override fun getInputs() = listOf(books)
     override fun getOutputs() = applicable
     override fun supportsRecipeTree() = false
@@ -70,8 +63,10 @@ private class EnchantmentRecipe(private val page: EnchantmentPage) : EmiRecipe {
         val layout = page.layout
         val x = layout.slotX - 1
         widgets.addSlot(books, x, layout.bookY - 1)
-        widgets.addSlot(EmiIngredient.of(applicable), x, layout.applicableY - 1)
-            .appendTooltip(Component.translatable("gui.more_enchantment_info.applicable"))
+        if (applicable.isNotEmpty()) {
+            widgets.addSlot(EmiIngredient.of(applicable), x, layout.applicableY - 1)
+                .appendTooltip(Component.translatable("gui.more_enchantment_info.applicable"))
+        }
         if (page.conflicts.isNotEmpty()) {
             widgets.add(ConflictSlot(page, x, layout.conflictY - 1))
         }
@@ -120,7 +115,13 @@ private class ConflictSlot(private val page: EnchantmentPage, x: Int, y: Int) : 
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, button: Int): Boolean {
-        if (button == 0 && RecipeViewers.open(page.conflicts[index], "emi")) return true
+        if (button == 0) {
+            val id = page.conflicts[index].value().key?.recipeId()
+            if (id != null) EmiApi.getRecipeManager().getRecipe(id)?.let {
+                EmiApi.displayRecipe(it)
+                return true
+            }
+        }
         return super.mouseClicked(mouseX, mouseY, button)
     }
 }
